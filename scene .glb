@@ -1,1 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AKM.glb 精准贴图与导出工具</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #1a1a1a; font-family: sans-serif; }
+    #ui {
+      position: fixed; top: 12px; left: 12px; z-index: 10;
+      background: rgba(0, 0, 0, 0.75); color: #fff; padding: 12px;
+      border-radius: 8px; display: flex; flex-direction: column; gap: 8px;
+      max-width: 280px;
+    }
+    select, input, button { padding: 6px; border-radius: 4px; border: none; }
+    button { background: #2b7de9; color: #fff; cursor: pointer; font-weight: bold; }
+    button:hover { background: #1c64c7; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="ui">
+    <label>选择枪械部件（来自 AKM.glb）：</label>
+    <select id="partSelect"></select>
 
+    <label>上传该部件贴图（PNG/JPG）：</label>
+    <input type="file" id="texInput" accept="image/*" />
+
+    <label>调试染色（验证部件是否选中）：</label>
+    <input type="color" id="colorInput" value="#ffffff" />
+
+    <button id="exportBtn">导出修改后的 AKM_modified.glb</button>
+    <div id="status" style="font-size:12px;color:#ccc;">请先加载模型或等待自动加载...</div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+    const statusEl = document.getElementById('status');
+    const partSelect = document.getElementById('partSelect');
+    const texInput = document.getElementById('texInput');
+    const colorInput = document.getElementById('colorInput');
+    const exportBtn = document.getElementById('exportBtn');
+
+    // 1. 基础场景、相机与渲染器（确保色彩空间为 SRGB，避免贴图发灰/发暗）
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x22252a);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 100);
+    camera.position.set(1.8, 0.8, 1.8);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    // 灯光（防止 PBR 金属材质全黑）
+    scene.add(new THREE.AmbientLight(0xffffff, 1.2));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    dirLight.position.set(3, 5, 4);
+    scene.add(dirLight);
+
+    // 存储网格映射
+    const meshMap = new Map();
+    let loadedRoot = null;
+
+    // 2. 加载 AKM.glb
+    const loader = new GLTFLoader();
+    loader.load(
+      './AKM.glb',
+      (gltf) => {
+        loadedRoot = gltf.scene;
+        scene.add(loadedRoot);
+
+        // 居中模型并保留原有内部相对偏移
+        const box = new THREE.Box3().setFromObject(loadedRoot);
+        const center = box.getCenter(new THREE.Vector3());
+        loadedRoot.position.sub(center);
+
+        // 遍历所有子网格，关键：克隆独立材质，防止改一个部件把整把枪全改了
+        partSelect.innerHTML = '';
+        loadedRoot.traverse((child) => {
+          if (child.isMesh) {
+            // 原模型共用名为 "De" 的材质，必须 clone() 才能实现单部件独立贴图
+            if (child.material) {
+              child.material = child.material.clone();
+            }
+            const name = child.name || `Mesh_${meshMap.size}`;
+            meshMap.set(name, child);
+
+            const opt = document.createElement('option');
+            opt.value = name;
+            opt.textContent = name;
+            partSelect.appendChild(opt);
+          }
+        });
+
+        statusEl.textContent = `加载成功，共识别 ${meshMap.size} 个可独立贴图部件`;
+      },
+      undefined,
+      (err) => {
+        console.error(err);
+        statusEl.textContent = '未找到同目录 AKM.glb，请检查路径或本地服务器';
+      }
+    );
+
+    // 3. 精准贴图替换（核心修正：flipY = false 且色彩空间为 SRGB）
+    texInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      const mesh = meshMap.get(partSelect.value);
+      if (!file || !mesh) return;
+
+      const url = URL.createObjectURL(file);
+      const texLoader = new THREE.TextureLoader();
+      texLoader.load(url, (texture) => {
+        // glTF 2.0 规范强制要求 flipY = false，否则贴图上下颠倒错位！
+        texture.flipY = false;
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.needsUpdate = true;
+
+        mesh.material.map = texture;
+        mesh.material.needsUpdate = true;
+        statusEl.textContent = `已为 [${partSelect.value}] 更换贴图`;
+        URL.revokeObjectURL(url);
+      });
+    });
+
+    // 4. 调试颜色修改
+    colorInput.addEventListener('input', (e) => {
+      const mesh = meshMap.get(partSelect.value);
+      if (!mesh || !mesh.material) return;
+      mesh.material.color.set(e.target.value);
+    });
+
+    // 5. 导出为二进制 GLB
+    exportBtn.addEventListener('click', () => {
+      if (!loadedRoot) return;
+      const exporter = new GLTFExporter();
+      exporter.parse(
+        loadedRoot,
+        (result) => {
+          const blob = new Blob([result], { type: 'model/gltf-binary' });
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(blob);
+          link.download = 'AKM_modified.glb';
+          link.click();
+          statusEl.textContent = '已导出 AKM_modified.glb';
+        },
+        (err) => {
+          console.error(err);
+          statusEl.textContent = '导出失败，请查看控制台';
+        },
+        { binary: true }
+      );
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>

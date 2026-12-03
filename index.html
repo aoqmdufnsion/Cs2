@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>AKM-74 Tactical Range | High-Precision Three.js FPS</title>
+<style>
+  :root {
+    --hud-primary: #e2e8f0;
+    --hud-accent: #f59e0b;
+    --hud-danger: #ef4444;
+    --hud-bg: rgba(10, 14, 20, 0.72);
+    --hud-border: rgba(255, 255, 255, 0.14);
+  }
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #07090c;
+    font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
+    color: var(--hud-primary);
+  }
+  #webgl-container {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+  }
+  /* 战术准星系统 */
+  #crosshair-wrapper {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 10;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+  }
+  .ch-line {
+    position: absolute;
+    background: rgba(235, 255, 240, 0.92);
+    box-shadow: 0 0 3px rgba(0, 0, 0, 0.85);
+  }
+  #ch-top { width: 2px; height: 10px; left: -1px; bottom: 8px; }
+  #ch-bottom { width: 2px; height: 10px; left: -1px; top: 8px; }
+  #ch-left { height: 2px; width: 10px; top: -1px; right: 8px; }
+  #ch-right { height: 2px; width: 10px; top: -1px; left: 8px; }
+  #ch-dot {
+    position: absolute;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: #34d399;
+    left: -1.5px;
+    top: -1.5px;
+  }
+  /* 命中反馈叉号 */
+  #hitmarker {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    width: 24px;
+    height: 24px;
+    transform: translate(-50%, -50%) scale(0.7);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 11;
+    transition: opacity 0.08s ease-out, transform 0.08s ease-out;
+  }
+  #hitmarker.active {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.15);
+  }
+  #hitmarker.headshot .hm-bar {
+    background: var(--hud-danger);
+    box-shadow: 0 0 8px var(--hud-danger);
+  }
+  .hm-bar {
+    position: absolute;
+    width: 8px;
+    height: 2px;
+    background: #fff;
+    top: 11px;
+    left: 8px;
+  }
+  .hm-bar:nth-child(1) { transform: rotate(45deg) translateX(-7px); }
+  .hm-bar:nth-child(2) { transform: rotate(-45deg) translateX(-7px); }
+  .hm-bar:nth-child(3) { transform: rotate(45deg) translateX(7px); }
+  .hm-bar:nth-child(4) { transform: rotate(-45deg) translateX(7px); }
+
+  /* 顶部遥测状态栏 */
+  #top-hud {
+    position: fixed;
+    top: 14px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    z-index: 12;
+    pointer-events: none;
+  }
+  .hud-card {
+    background: var(--hud-bg);
+    border: 1px solid var(--hud-border);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-size: 12px;
+    letter-spacing: 0.6px;
+  }
+  .hud-title {
+    color: var(--hud-accent);
+    font-weight: 700;
+    font-size: 11px;
+    text-transform: uppercase;
+    margin-bottom: 3px;
+  }
+  .stat-row {
+    display: flex;
+    gap: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-val {
+    color: #fff;
+    font-weight: 600;
+  }
+  /* 右下角弹药与火控面板 */
+  #weapon-hud {
+    position: fixed;
+    bottom: 22px;
+    right: 24px;
+    z-index: 12;
+    text-align: right;
+    pointer-events: none;
+  }
+  #ammo-display {
+    font-size: 38px;
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+  }
+  #ammo-reserve {
+    font-size: 18px;
+    color: #94a3b8;
+    font-weight: 500;
+  }
+  #fire-mode-badge {
+    display: inline-block;
+    margin-top: 6px;
+    padding: 3px 8px;
+    background: rgba(245, 158, 11, 0.2);
+    border: 1px solid var(--hud-accent);
+    color: var(--hud-accent);
+    font-size: 11px;
+    font-weight: 700;
+    border-radius: 4px;
+    letter-spacing: 1px;
+  }
+  /* 触控虚拟操作层 (iPad / 移动端自动激活) */
+  #touch-controls {
+    position: fixed;
+    inset: 0;
+    z-index: 15;
+    pointer-events: none;
+  }
+  #joystick-zone {
+    position: absolute;
+    bottom: 28px;
+    left: 28px;
+    width: 136px;
+    height: 136px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1.5px solid rgba(255, 255, 255, 0.16);
+    pointer-events: auto;
+  }
+  #joystick-knob {
+    position: absolute;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.28);
+    border: 1.5px solid rgba(255, 255, 255, 0.6);
+    top: 42px;
+    left: 42px;
+    transition: transform 0.05s linear;
+  }
+  .t-btn {
+    position: absolute;
+    border-radius: 50%;
+    background: rgba(15, 23, 42, 0.65);
+    border: 1.5px solid rgba(255, 255, 255, 0.28);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  .t-btn:active, .t-btn.pressed {
+    background: rgba(245, 158, 11, 0.45);
+    border-color: var(--hud-accent);
+    transform: scale(0.94);
+  }
+  #btn-fire {
+    width: 82px;
+    height: 82px;
+    right: 34px;
+    bottom: 105px;
+    border-color: rgba(239, 68, 68, 0.6);
+    background: rgba(239, 68, 68, 0.22);
+    font-size: 14px;
+  }
+  #btn-ads {
+    width: 62px;
+    height: 62px;
+    right: 130px;
+    bottom: 95px;
+  }
+  #btn-reload {
+    width: 54px;
+    height: 54px;
+    right: 122px;
+    bottom: 170px;
+  }
+  #btn-mode {
+    width: 48px;
+    height: 48px;
+    right: 46px;
+    bottom: 202px;
+    font-size: 10px;
+  }
+  #btn-glb-upload {
+    position: fixed;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid var(--hud-accent);
+    color: var(--hud-accent);
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+  /* 启动遮罩与受伤暗角 */
+  #damage-vignette {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 9;
+    box-shadow: inset 0 0 90px rgba(0, 0, 0, 0.75);
+    transition: box-shadow 0.2s ease;
+  }
+  #start-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: radial-gradient(circle at center, rgba(15, 20, 28, 0.82), rgba(5, 7, 10, 0.96));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+  }
+  #start-overlay h1 {
+    font-size: 28px;
+    letter-spacing: 3px;
+    margin-bottom: 10px;
+    color: #fff;
+  }
+  #start-overlay p {
+    color: #94a3b8;
+    font-size: 13px;
+    max-width: 480px;
+    line-height: 1.6;
+    margin-bottom: 24px;
+  }
+  #btn-deploy {
+    padding: 13px 34px;
+    background: var(--hud-accent);
+    color: #090d16;
+    border: none;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    cursor: pointer;
+    box-shadow: 0 0 24px rgba(245, 158, 11, 0.4);
+  }
+  #model-status {
+    margin-top: 14px;
+    font-size: 11px;
+    color: #34d399;
+    font-family: monospace;
+  }
+</style>
+<!-- 引入 Three.js ES Module Import Map -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.164.1/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.164.1/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="webgl-container"></div>
+<div id="damage-vignette"></div>
+
+<!-- 准星与命中反馈 -->
+<div id="crosshair-wrapper">
+  <div id="ch-top" class="ch-line"></div>
+  <div id="ch-bottom" class="ch-line"></div>
+  <div id="ch-left" class="ch-line"></div>
+  <div id="ch-right" class="ch-line"></div>
+  <div id="ch-dot"></div>
+</div>
+<div id="hitmarker">
+  <div class="hm-bar"></div>
+  <div class="hm-bar"></div>
+  <div class="hm-bar"></div>
+  <div class="hm-bar"></div>
+</div>
+
+<!-- 顶部遥测信息 -->
+<div id="top-hud">
+  <div class="hud-card">
+    <div class="hud-title">TACTICAL RANGE TELEMETRY</div>
+    <div class="stat-row">
+      <span>SCORE: <b class="stat-val" id="hud-score">0</b></span>
+      <span>KILLS: <b class="stat-val" id="hud-kills">0</b></span>
+      <span>ACC: <b class="stat-val" id="hud-acc">100%</b></span>
+      <span>DIST: <b class="stat-val" id="hud-dist">--m</b></span>
+    </div>
+  </div>
+  <div class="hud-card" style="text-align:right;">
+    <div class="hud-title">BALLISTICS 7.62×39mm</div>
+    <div class="stat-row">
+      <span>MV: <b class="stat-val">715 m/s</b></span>
+      <span>ROF: <b class="stat-val">600 RPM</b></span>
+      <span>FPS: <b class="stat-val" id="hud-fps">60</b></span>
+    </div>
+  </div>
+</div>
+
+<!-- 支持实时导入本地 AKM.glb 文件的快捷按钮 -->
+<label id="btn-glb-upload" for="glb-file-input">📂 挂载本地 AKM.glb 模型</label>
+<input type="file" id="glb-file-input" accept=".glb,.gltf" style="display:none;">
+
+<!-- 弹药与火控显示 -->
+<div id="weapon-hud">
+  <div>
+    <span id="ammo-display">30</span>
+    <span id="ammo-reserve">/ 180</span>
+  </div>
+  <div id="fire-mode-badge">AUTO · 全自动</div>
+</div>
+
+<!-- 触屏/iPad双端控制器 -->
+<div id="touch-controls">
+  <div id="joystick-zone"><div id="joystick-knob"></div></div>
+  <div id="btn-fire" class="t-btn">FIRE</div>
+  <div id="btn-ads" class="t-btn">ADS</div>
+  <div id="btn-reload" class="t-btn">R</div>
+  <div id="btn-mode" class="t-btn">AUTO</div>
+</div>
+
+<!-- 启动页 -->
+<div id="start-overlay">
+  <h1>AKM-74 BALLISTICS LAB</h1>
+  <p>
+    支持 <b>iPad 触屏双指操控</b> 与 <b>PC 键鼠指针锁定 (WASD / 左键射击 / 右键机械瞄准 / R换弹 / B切换快慢机)</b>。<br>
+    已内置 27 节点 GLTF 自动归一化解析器与高精程序化 AKM 备用模型。
+  </p>
+  <button id="btn-deploy">进入靶场 · DEPLOY</button>
+  <div id="model-status">正在初始化 PBR 渲染管线与物理合成音频...</div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/**
+ * ============================================================================
+ * 模块 1：全局物理与弹道配置参数 (Ballistics & Simulation Constants)
+ * ============================================================================
+ */
+const CONFIG = {
+  // 武器弹道属性 (7.62x39mm M43)
+  WEAPON: {
+    NAME: 'AKM (7.62×39mm)',
+    MAG_CAPACITY: 30,
+    RESERVE_AMMO: 180,
+    RPM: 600,                       // 射速: 600发/分钟 (间隔 0.1s)
+    MUZZLE_VELOCITY: 240,           // 场景缩放后弹道初速 (units/s)
+    GRAVITY_DROP: 9.81 * 1.4,       // 弹道重力下坠系数
+    BASE_DAMAGE: 42,
+    HEADSHOT_MULT: 2.4,
+    RELOAD_DURATION: 2.15,          // 换弹总耗时(秒)
+    ADS_FOV: 46,                    // 机械瞄准视野角
+    HIP_FOV: 72,                    // 腰射视野角
+    ADS_SPEED: 11.5,                // 开镜过渡速度
+    // 后坐力曲线参数
+    RECOIL: {
+      PITCH_BASE: 0.024,            // 垂直上跳基础弧度
+      PITCH_VARIANCE: 0.008,
+      YAW_SPREAD: 0.016,            // 水平随机散布
+      KICK_Z: 0.055,                // 枪身向后冲量
+      ROLL_KICK: 0.035,             // 枪身轴向扭转
+      RECOVERY_SPEED: 8.5,          // 枪口复位阻尼
+      CAMERA_RECOVERY: 5.2          // 视角回正阻尼
+    }
+  },
+  // 玩家移动参数
+  PLAYER: {
+    EYE_HEIGHT: 1.72,
+    WALK_SPEED: 5.6,
+    SPRINT_SPEED: 8.4,
+    ADS_MOVE_MULT: 0.52,
+    GRAVITY: 22.0,
+    JUMP_IMPULSE: 7.4,
+    ARENA_BOUNDS: 44
+  }
+};
+
+/**
+ * ============================================================================
+ * 模块 2：程序化 PBR 纹理合成器 (Procedural Canvas Texture Generator)
+ * 无需任何外部图片文件，实时生成漫反射、法线/凹凸与粗糙度贴图
+ * ============================================================================
+ */
+class ProceduralTextureFactory {
+  static createWoodTexture(width = 512, height = 512) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+
+    // 层压桦木底色 (苏联红木漆色)
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, '#5e2314');
+    grad.addColorStop(0.5, '#7c321b');
+    grad.addColorStop(1, '#4a190d');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    // 绘制木纹年轮与纤维丝
+    for (let i = 0; i < 180; i++) {
+      const y = (i / 180) * height;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      for (let x = 0; x <= width; x += 16) {
+        const wave = Math.sin(x * 0.018 + i * 0.25) * 6 + Math.cos(x * 0.05) * 2;
+        ctx.lineTo(x, y + wave);
+      }
+      ctx.strokeStyle = i % 3 === 0 ? 'rgba(30, 8, 2, 0.28)' : 'rgba(165, 82, 42, 0.16)';
+      ctx.lineWidth = 1 + (i % 4) * 0.6;
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  static createGunMetalRoughness(width = 256, height = 256) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+
+    // 磷化发蓝钢基础粗糙度
+    ctx.fillStyle = '#585858';
+    ctx.fillRect(0, 0, width, height);
+
+    // 金属拉丝与战损微划痕
+    const imgData = ctx.getImageData(0, 0, width, height);
+    const data = imgData.data;
+    for (let i = 0; i < data.length; i += 4) {
+      const noise = (Math.random() - 0.5) * 32;
+      const val = Math.min(255, Math.max(20, 88 + noise));
+      data[i] = data[i + 1] = data[i + 2] = val;
+      data[i + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+
+    // 边缘磨损高光划痕
+    ctx.strokeStyle = 'rgba(35, 35, 35, 0.45)';
+    for (let i = 0; i < 45; i++) {
+      ctx.beginPath();
+      const x = Math.random() * width;
+      const y = Math.random() * height;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (Math.random() - 0.5) * 40, y + (Math.random() - 0.5) * 12);
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  }
+
+  static createConcreteGridTexture(width = 512, height = 512) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#252a32';
+    ctx.fillRect(0, 0, width, height);
+
+    // 混凝土噪点
+    for (let i = 0; i < 6000; i++) {
+      const x = Math.random() * width;
+      const y = Math.random() * height;
+      const shade = 30 + Math.floor(Math.random() * 26);
+      ctx.fillStyle = `rgb(${shade},${shade + 3},${shade + 7})`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+
+    // 战术测距网格线
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(0, 0, width, height);
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
+    ctx.lineWidth = 1;
+    const step = width / 4;
+    for (let i = 1; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(i * step, 0);
+      ctx.lineTo(i * step, height);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(0, i * step);
+      ctx.lineTo(width, i * step);
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(24, 24);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  static createBulletHoleTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+
+    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 28);
+    grad.addColorStop(0, 'rgba(5, 5, 5, 1)');
+    grad.addColorStop(0.28, 'rgba(20, 20, 20, 0.92)');
+    grad.addColorStop(0.55, 'rgba(65, 65, 65, 0.45)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+
+    // 放射状裂纹
+    ctx.strokeStyle = 'rgba(15, 15, 15, 0.7)';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 9; i++) {
+      const angle = (i / 9) * Math.PI * 2 + Math.random() * 0.3;
+      const len = 10 + Math.random() * 14;
+      ctx.beginPath();
+      ctx.moveTo(32, 32);
+      ctx.lineTo(32 + Math.cos(angle) * len, 32 + Math.sin(angle) * len);
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+}
+
+/**
+ * ============================================================================
+ * 模块 3：WebAudio API 物理合成枪声与机械音效引擎 (Zero-Asset Sound Engine)
+ * 实时合成：7.62mm火药爆燃冲击波 + 枪栓金属撞击 + 弹壳落地清脆声 + 换弹咔哒声
+ * ============================================================================
+ */
+class TacticalAudioEngine {
+  constructor() {
+    this.ctx = null;
+    this.noiseBuffer = null;
+    this.masterGain = null;
+  }
+
+  init() {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      return;
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    this.ctx = new AudioCtx();
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.value = 0.65;
+    this.masterGain.connect(this.ctx.destination);
+
+    // 预生成 2 秒白噪声缓冲供爆破与机械摩擦使用
+    const bufferSize = this.ctx.sampleRate * 2.0;
+    this.noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const output = this.noiseBuffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      output[i] = Math.random() * 2 - 1;
+    }
+  }
+
+  playGunshot() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    // 1. 低频火药膛压重击 (Punch Oscillator)
+    const osc = this.ctx.createOscillator();
+    const oscGain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(165, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.11);
+    oscGain.gain.setValueAtTime(1.1, now);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.connect(oscGain);
+    oscGain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.15);
+
+    // 2. 高压气体爆裂噪声 (Blast Noise)
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1150, now);
+    filter.frequency.exponentialRampToValueAtTime(280, now + 0.22);
+    filter.Q.value = 0.85;
+
+    const noiseGain = this.ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.95, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(this.masterGain);
+    noise.start(now);
+    noise.stop(now + 0.26);
+
+    // 3. AK 标志性金属枪机复进撞击声 (Bolt Carrier Clack)
+    const boltOsc = this.ctx.createOscillator();
+    const boltGain = this.ctx.createGain();
+    boltOsc.type = 'square';
+    boltOsc.frequency.setValueAtTime(2400, now + 0.035);
+    boltOsc.frequency.exponentialRampToValueAtTime(620, now + 0.075);
+    boltGain.gain.setValueAtTime(0.001, now);
+    boltGain.gain.setValueAtTime(0.24, now + 0.035);
+    boltGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    boltOsc.connect(boltGain);
+    boltGain.connect(this.masterGain);
+    boltOsc.start(now + 0.03);
+    boltOsc.stop(now + 0.085);
+  }
+
+  playDryFire() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1800, now);
+    osc.frequency.exponentialRampToValueAtTime(450, now + 0.035);
+    gain.gain.setValueAtTime(0.35, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.045);
+  }
+
+  playMechanicalClick(pitch = 1400, duration = 0.06) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(pitch * 0.35, now + duration);
+    gain.gain.setValueAtTime(0.32, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + duration + 0.01);
+  }
+
+  playHitConfirm(isHeadshot = false) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(isHeadshot ? 1950 : 1250, now);
+    osc.frequency.exponentialRampToValueAtTime(isHeadshot ? 2600 : 900, now + 0.055);
+    gain.gain.setValueAtTime(0.28, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.065);
+  }
+
+  playShellBounce() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    const baseFreq = 4200 + Math.random() * 900;
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.72, now + 0.03);
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.04);
+  }
+}
+
+/**
+ * ============================================================================
+ * 模块 4：AKM 武器装配与 GLTF 节点绑定控制器 (AKM Weapon Rig)
+ * 支持：
+ * 1) 自动加载外部/用户导入的 AKM.glb，自动缩放归一化并绑定 Low_Polymagzin_low 等节点
+ * 2) 无外部文件时构建 35+ 零件的高精度程序化 AKM 3D 模型
+ * ============================================================================
+ */
+class AKMWeaponSystem {
+  constructor(scene, camera, audioEngine) {
+    this.scene = scene;
+    this.camera = camera;
+    this.audio = audioEngine;
+
+    // 武器层级节点结构 (Hierarchical Rig)
+    this.swayPivot = new THREE.Group();       // 视角晃动与呼吸摆动节点
+    this.recoilPivot = new THREE.Group();     // 后坐力位移与上跳节点
+    this.weaponRoot = new THREE.Group();      // 武器本体根节点
+
+    this.swayPivot.add(this.recoilPivot);
+    this.recoilPivot.add(this.weaponRoot);
+    this.camera.add(this.swayPivot);
+
+    // 关键可动子部件引用 (用于射击枪栓往复与换弹拔插动画)
+    this.parts = {
+      magazine: null,
+      boltCarrier: null,
+      muzzleAnchor: new THREE.Object3D(),
+      ejectionPort: new THREE.Object3D()
+    };
+
+    // 默认腰射与机械瞄准偏移坐标
+    this.hipPos = new THREE.Vector3(0.21, -0.23, -0.44);
+    this.adsPos = new THREE.Vector3(0.0, -0.146, -0.34);
+    this.swayPivot.position.copy(this.hipPos);
+
+    // 枪口火光点光源与十字焰片
+    this.muzzleLight = new THREE.PointLight(0xffaa33, 0, 7.5);
+    this.muzzleFlashMesh = this.createMuzzleFlashMesh();
+
+    // 武器状态机
+    this.state = {
+      ammo: CONFIG.WEAPON.MAG_CAPACITY,
+      reserve: CONFIG.WEAPON.RESERVE_AMMO,
+      isAuto: true,
+      isReloading: false,
+      reloadTimer: 0,
+      isADS: false,
+      adsFactor: 0,           // 0 = 腰射, 1 = 完全开镜
+      lastFireTime: 0,
+      triggerReleased: true,
+      boltOffset: 0,
+      muzzleFlashTimer: 0
+    };
+
+    // 后坐力与晃动动力学状态
+    this.kinematics = {
+      recoilPos: new THREE.Vector3(),
+      recoilRot: new THREE.Euler(),
+      swayOffset: new THREE.Vector2(),
+      bobTimer: 0,
+      magBasePos: new THREE.Vector3(),
+      magBaseRot: new THREE.Euler()
+    };
+
+    this.buildProceduralAKM();
+  }
+
+  createMuzzleFlashMesh() {
+    const group = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffcc55,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const plane1 = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.09), mat);
+    const plane2 = plane1.clone();
+    plane2.rotation.x = Math.PI / 2;
+    const star = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), mat);
+    star.rotation.y = Math.PI / 2;
+    group.add(plane1, plane2, star);
+    group.visible = false;
+    return group;
+  }
+
+  /**
+   * 尝试加载外部或用户上传的 AKM.glb (兼容你提供的 27 网格结构)
+   */
+  async loadGLBModel(url, onStatus) {
+    const loader = new GLTFLoader();
+    return new Promise((resolve) => {
+      loader.load(
+        url,
+        (gltf) => {
+          // 清空旧模型
+          while (this.weaponRoot.children.length > 0) {
+            this.weaponRoot.remove(this.weaponRoot.children[0]);
+          }
+
+          const model = gltf.scene;
+          // 计算原始包围盒 (你上传的 AKM.glb 原始坐标跨度约为 -97 到 +98)
+          const box = new THREE.Box3().setFromObject(model);
+          const size = new THREE.Vector3();
+          const center = new THREE.Vector3();
+          box.getSize(size);
+          box.getCenter(center);
+
+          const maxDim = Math.max(size.x, size.y, size.z);
+          const targetLength = 0.78; // 标准化 AKM 第一人称视觉长度 (米)
+          const scale = maxDim > 0 ? targetLength / maxDim : 0.01;
+
+          model.scale.setScalar(scale);
+          // 将模型几何中心对齐到武器根节点
+          model.position.sub(center.multiplyScalar(scale));
+
+          // 自动判断枪口朝向并校准至 -Z 方向
+          if (size.x > size.z) {
+            model.rotation.y = Math.PI / 2;
+          }
+
+          let meshCount = 0;
+          model.traverse((child) => {
+            if (child.isMesh) {
+              meshCount++;
+              child.castShadow = true;
+              child.receiveShadow = true;
+              if (child.material) {
+                child.material.envMapIntensity = 1.35;
+                child.material.needsUpdate = true;
+              }
+              // 精准匹配你 GLTF JSON 中的弹匣节点名 Low_Polymagzin_low
+              const lowerName = child.name.toLowerCase();
+              if (lowerName.includes('magzin') || lowerName.includes('mag')) {
+                this.parts.magazine = child;
+                this.kinematics.magBasePos.copy(child.position);
+                this.kinematics.magBaseRot.copy(child.rotation);
+              }
+              if (lowerName.includes('bolt') || lowerName.includes('face')) {
+                this.parts.boltCarrier = child;
+              }
+            }
+          });
+
+          this.weaponRoot.add(model);
+
+          // 重新挂载枪口火光与抛壳点
+          this.parts.muzzleAnchor.position.set(0, 0.035, -0.44);
+          this.parts.muzzleAnchor.add(this.muzzleLight, this.muzzleFlashMesh);
+          this.parts.ejectionPort.position.set(0.025, 0.045, -0.06);
+          this.weaponRoot.add(this.parts.muzzleAnchor, this.parts.ejectionPort);
+
+          if (onStatus) {
+            onStatus(`✅ 已成功挂载 AKM.glb (${meshCount} 个独立网格节点, 缩放比 ${scale.toFixed(4)})`);
+          }
+          resolve(true);
+        },
+        undefined,
+        () => {
+          if (onStatus) {
+            onStatus('ℹ️ 未检测到同目录 AKM.glb，已激活 38 零件高精程序化 AKM 引擎 (可随时点击顶部按钮导入 GLB)');
+          }
+          resolve(false);
+        }
+      );
+    });
+  }
+
+  /**
+   * 高精程序化 AKM 建模 (包含冲压机匣、散热孔导气管、层压木护木/枪托、斜切防跳器、弧形弹匣、机械表尺)
+   */
+  buildProceduralAKM() {
+    while (this.weaponRoot.children.length > 0) {
+      this.weaponRoot.remove(this.weaponRoot.children[0]);
+    }
+
+    const roughMap = ProceduralTextureFactory.createGunMetalRoughness();
+    const woodMap = ProceduralTextureFactory.createWoodTexture();
+
+    // 1. 磷化发蓝冲压钢材质
+    const receiverSteel = new THREE.MeshStandardMaterial({
+      color: 0x22262b,
+      metalness: 0.88,
+      roughness: 0.36,
+      roughnessMap: roughMap
+    });
+    // 2. 枪管与枪机高亮镀铬/烤蓝钢
+    const barrelSteel = new THREE.MeshStandardMaterial({
+      color: 0x16191d,
+      metalness: 0.92,
+      roughness: 0.25,
+      roughnessMap: roughMap
+    });
+    const boltChrome = new THREE.MeshStandardMaterial({
+      color: 0x8a929a,
+      metalness: 0.95,
+      roughness: 0.22
+    });
+    // 3. 苏联红木层压板材质
+    const laminatedWood = new THREE.MeshStandardMaterial({
+      map: woodMap,
+      roughness: 0.42,
+      metalness: 0.05
+    });
+    // 4. 胶木握把材质 (Bakelite)
+    const bakeliteMat = new THREE.MeshStandardMaterial({
+      color: 0x5c1d12,
+      roughness: 0.35,
+      metalness: 0.08
+    });
+
+    const gunGroup = new THREE.Group();
+
+    // --- 机匣主体 (Stamped Receiver) ---
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.068, 0.24), receiverSteel);
+    receiver.position.set(0, 0, 0);
+    gunGroup.add(receiver);
+
+    // 机匣盖 (带加强筋的 AKM 标志性冲压顶盖)
+    const dustCover = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0185, 0.0185, 0.235, 16, 1, false, -Math.PI / 2, Math.PI),
+      receiverSteel
+    );
+    dustCover.rotation.x = Math.PI / 2;
+    dustCover.position.set(0, 0.034, 0.002);
+    gunGroup.add(dustCover);
+
+    // 加强筋纹路
+    for (let i = 0; i < 5; i++) {
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.004, 0.012), barrelSteel);
+      rib.position.set(0, 0.043, -0.07 + i * 0.036);
+      gunGroup.add(rib);
+    }
+
+    // --- 可动枪机框与拉机柄 (Bolt Carrier & Charging Handle) ---
+    const boltGroup = new THREE.Group();
+    const boltBody = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.018, 0.095), boltChrome);
+    boltBody.position.set(0.014, 0.025, -0.04);
+    const chargingHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.005, 0.026, 10), boltChrome);
+    chargingHandle.rotation.z = -Math.PI / 2.4;
+    chargingHandle.position.set(0.026, 0.027, -0.02);
+    boltGroup.add(boltBody, chargingHandle);
+    gunGroup.add(boltGroup);
+    this.parts.boltCarrier = boltGroup;
+
+    // --- 枪管与导气管 (Barrel & Gas Tube) ---
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0105, 0.42, 16), barrelSteel);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.018, -0.32);
+    gunGroup.add(barrel);
+
+    // AKM 标志性斜切防跳器 (Slant Muzzle Brake)
+    const muzzleBrake = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.042, 16), barrelSteel);
+    muzzleBrake.rotation.x = Math.PI / 2;
+    muzzleBrake.position.set(0, 0.018, -0.545);
+    gunGroup.add(muzzleBrake);
+
+    // 导气管与导气箍
+    const gasTube = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.21, 14), barrelSteel);
+    gasTube.rotation.x = Math.PI / 2;
+    gasTube.position.set(0, 0.041, -0.225);
+    gunGroup.add(gasTube);
+
+    const gasBlock = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.036, 0.028), barrelSteel);
+    gasBlock.position.set(0, 0.031, -0.33);
+    gunGroup.add(gasBlock);
+
+    // --- 层压木上下护木 (Laminated Wood Handguards) ---
+    const lowerHandguard = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.034, 0.165), laminatedWood);
+    lowerHandguard.position.set(0, 0.014, -0.215);
+    // 手指凹槽
+    const palmSwell = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.024, 0.09), laminatedWood);
+    palmSwell.position.set(0, 0.012, -0.215);
+    const upperHandguard = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.155, 14), laminatedWood);
+    upperHandguard.rotation.x = Math.PI / 2;
+    upperHandguard.position.set(0, 0.041, -0.215);
+    gunGroup.add(lowerHandguard, palmSwell, upperHandguard);
+
+    // --- 机械瞄具系统 (Rear Tangent Sight & Front Post Hood) ---
+    const rearSightBase = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.018, 0.045), barrelSteel);
+    rearSightBase.position.set(0, 0.048, -0.115);
+    // 照门缺口 (用于ADS精密对齐屏幕中心)
+    const rearNotchL = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.009, 0.006), barrelSteel);
+    rearNotchL.position.set(-0.006, 0.059, -0.105);
+    const rearNotchR = rearNotchL.clone();
+    rearNotchR.position.x = 0.006;
+    gunGroup.add(rearSightBase, rearNotchL, rearNotchR);
+
+    // 准星座与护圈
+    const frontSightBase = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.036, 0.024), barrelSteel);
+    frontSightBase.position.set(0, 0.036, -0.495);
+    const frontPost = new THREE.Mesh(new THREE.CylinderGeometry(0.0012, 0.0015, 0.016, 8), barrelSteel);
+    frontPost.position.set(0, 0.058, -0.495);
+    const sightHood = new THREE.Mesh(
+      new THREE.TorusGeometry(0.011, 0.0018, 8, 18, Math.PI * 1.35),
+      barrelSteel
+    );
+    sightHood.rotation.z = -Math.PI * 0.175;
+    sightHood.position.set(0, 0.058, -0.495);
+    gunGroup.add(frontSightBase, frontPost, sightHood);
+
+    // --- 胶木手枪握把 (Pistol Grip) ---
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.031, 0.105, 0.044), bakeliteMat);
+    grip.rotation.x = 0.28;
+    grip.position.set(0, -0.072, 0.075);
+    const triggerGuard = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0025, 8, 16, Math.PI), barrelSteel);
+    triggerGuard.rotation.y = Math.PI / 2;
+    triggerGuard.rotation.z = Math.PI;
+    triggerGuard.position.set(0, -0.036, 0.032);
+    gunGroup.add(grip, triggerGuard);
+
+    // --- 固定层压木枪托 (Fixed Wooden Buttstock) ---
+    const stockGroup = new THREE.Group();
+    const stockMain = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.088, 0.23), laminatedWood);
+    stockMain.rotation.x = -0.08;
+    stockMain.position.set(0, -0.022, 0.23);
+    const buttPlate = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.105, 0.012), barrelSteel);
+    buttPlate.position.set(0, -0.031, 0.345);
+    stockGroup.add(stockMain, buttPlate);
+    gunGroup.add(stockGroup);
+
+    // --- 经典 30 发弧形钢制弹匣 (Curved 7.62mm Banana Magazine) ---
+    const magGroup = new THREE.Group();
+    const segCount = 6;
+    for (let i = 0; i < segCount; i++) {
+      const t = i / segCount;
+      const angle = t * 0.46;
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(0.027, 0.038, 0.058), receiverSteel);
+      seg.position.set(
+        0,
+        -0.022 - Math.sin(angle) * 0.16 - t * 0.14,
+        -0.032 - (1 - Math.cos(angle)) * 0.18 - t * 0.035
+      );
+      seg.rotation.x = -angle;
+      // 弹匣侧向冲压加强筋
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.032, 0.008), barrelSteel);
+      rib.position.copy(seg.position);
+      rib.rotation.copy(seg.rotation);
+      magGroup.add(seg, rib);
+    }
+    gunGroup.add(magGroup);
+    this.parts.magazine = magGroup;
+    this.kinematics.magBasePos.copy(magGroup.position);
+    this.kinematics.magBaseRot.copy(magGroup.rotation);
+
+    // 校准枪口火光与抛壳窗锚点
+    this.parts.muzzleAnchor.position.set(0, 0.018, -0.57);
+    this.parts.muzzleAnchor.add(this.muzzleLight, this.muzzleFlashMesh);
+    this.parts.ejectionPort.position.set(0.022, 0.026, -0.035);
+
+    this.weaponRoot.add(gunGroup, this.parts.muzzleAnchor, this.parts.ejectionPort);
+
+    // 精确校准 ADS 机械瞄准坐标，使准星尖端 (y=0.064) 严格位于屏幕正中心 (0,0)
+    this.adsPos.set(0.0, -0.064, -0.26);
+  }

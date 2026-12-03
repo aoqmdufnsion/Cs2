@@ -1,0 +1,1220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <title>scene.glb 第一人称多部件枪械与战术手套</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #161d29;
+      color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      touch-action: none;
+    }
+
+    #canvasHost {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    #topHud {
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 0px) + 12px);
+      left: 12px;
+      right: 12px;
+      z-index: 20;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .hudBox {
+      pointer-events: auto;
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 12px;
+      line-height: 1.38;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+    }
+
+    #modelTitle {
+      font-weight: 700;
+      color: #38bdf8;
+    }
+
+    #actionHint {
+      color: #94a3b8;
+      font-size: 11px;
+      margin-top: 2px;
+    }
+
+    .topRightGroup {
+      display: flex;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .topBtn {
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .topBtn:active {
+      transform: scale(0.95);
+    }
+
+    #pickGlbBtn {
+      color: #fbbf24;
+      border-color: rgba(251, 191, 36, 0.45);
+      cursor: pointer;
+    }
+
+    #centerDot {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      width: 6px;
+      height: 6px;
+      margin-left: -3px;
+      margin-top: -3px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.86);
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.85);
+      pointer-events: none;
+      z-index: 15;
+    }
+
+    #ammoBadge {
+      position: fixed;
+      left: 50%;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+      transform: translateX(-50%);
+      z-index: 20;
+      pointer-events: none;
+      background: rgba(15, 23, 42, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+      padding: 7px 18px;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      color: #fbbf24;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .roundAction {
+      pointer-events: auto;
+      touch-action: none;
+      position: fixed;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.36);
+      color: #ffffff;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .roundAction:active {
+      transform: scale(0.93);
+    }
+
+    #fireButton {
+      right: calc(env(safe-area-inset-right, 0px) + 26px);
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+      width: 90px;
+      height: 90px;
+      background: rgba(220, 38, 38, 0.92);
+      font-size: 16px;
+    }
+
+    #reloadButton {
+      right: calc(env(safe-area-inset-right, 0px) + 132px);
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 40px);
+      width: 68px;
+      height: 68px;
+      background: rgba(37, 99, 235, 0.9);
+      font-size: 14px;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvasHost"></div>
+
+  <div id="topHud">
+    <div class="hudBox">
+      <div id="modelTitle">正在载入 scene.glb ...</div>
+      <div id="actionHint">待机 · 滑动画面转动第一人称视角</div>
+    </div>
+    <div class="topRightGroup">
+      <button id="rotateGunBtn" class="topBtn" type="button">转枪 90°</button>
+      <label id="pickGlbBtn" class="topBtn">
+        选 scene.glb
+        <input id="glbInput" type="file" accept=".glb,.gltf" style="display:none;" />
+      </label>
+    </div>
+  </div>
+
+  <div id="centerDot"></div>
+  <div id="ammoBadge">30 / 30</div>
+  <button id="reloadButton" class="roundAction" type="button">换弹</button>
+  <button id="fireButton" class="roundAction" type="button">开火</button>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    // ==================== 1. 触控防误触与手势拦截 ====================
+    function setupGestureBlockers() {
+      let lastTapTime = 0;
+      document.addEventListener(
+        'touchend',
+        (e) => {
+          const now = performance.now();
+          if (now - lastTapTime < 280) {
+            e.preventDefault();
+          }
+          lastTapTime = now;
+        },
+        { passive: false }
+      );
+
+      const preventDefaultOnly = (e) => e.preventDefault();
+      document.addEventListener('gesturestart', preventDefaultOnly, { passive: false });
+      document.addEventListener('gesturechange', preventDefaultOnly, { passive: false });
+      document.addEventListener('gestureend', preventDefaultOnly, { passive: false });
+      document.addEventListener('contextmenu', preventDefaultOnly);
+    }
+
+    // ==================== 2. 程序化织物与防滑纹理生成 ====================
+    function createGloveSurfaceTextures() {
+      const dim = 256;
+      const colorCanvas = document.createElement('canvas');
+      colorCanvas.width = dim;
+      colorCanvas.height = dim;
+      const cCtx = colorCanvas.getContext('2d');
+
+      const roughCanvas = document.createElement('canvas');
+      roughCanvas.width = dim;
+      roughCanvas.height = dim;
+      const rCtx = roughCanvas.getContext('2d');
+
+      cCtx.fillStyle = '#222834';
+      cCtx.fillRect(0, 0, dim, dim);
+
+      rCtx.fillStyle = '#b0b0b0';
+      rCtx.fillRect(0, 0, dim, dim);
+
+      for (let y = 0; y < dim; y += 4) {
+        for (let x = 0; x < dim; x += 4) {
+          const evenCell = ((x + y) / 4) % 2 === 0;
+          const delta = (Math.random() - 0.5) * 10;
+
+          cCtx.fillStyle = evenCell ? 'rgba(255, 255, 255, 0.04)' : 'rgba(0, 0, 0, 0.09)';
+          cCtx.fillRect(x, y, 3, 3);
+
+          const rVal = Math.min(245, Math.max(115, (evenCell ? 162 : 204) + delta));
+          rCtx.fillStyle = `rgb(${rVal}, ${rVal}, ${rVal})`;
+          rCtx.fillRect(x, y, 4, 4);
+        }
+      }
+
+      const colorMap = new THREE.CanvasTexture(colorCanvas);
+      colorMap.wrapS = colorMap.wrapT = THREE.RepeatWrapping;
+      colorMap.repeat.set(4, 4);
+      colorMap.colorSpace = THREE.SRGBColorSpace;
+
+      const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+      roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+      roughnessMap.repeat.set(4, 4);
+
+      return { colorMap, roughnessMap };
+    }
+
+    // ==================== 3. WebAudio 枪声与换弹机械声 ====================
+    class AudioFeedback {
+      constructor() {
+        this.ctx = null;
+        this.noiseBuffer = null;
+      }
+
+      unlock() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          this.ctx = new AudioCtx();
+          const sampleCount = this.ctx.sampleRate * 1.5;
+          this.noiseBuffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate);
+          const data = this.noiseBuffer.getChannelData(0);
+          for (let i = 0; i < sampleCount; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+      }
+
+      playShot() {
+        if (!this.ctx || !this.noiseBuffer) return;
+        const now = this.ctx.currentTime;
+
+        const lowOsc = this.ctx.createOscillator();
+        const lowGain = this.ctx.createGain();
+        lowOsc.type = 'triangle';
+        lowOsc.frequency.setValueAtTime(165, now);
+        lowOsc.frequency.exponentialRampToValueAtTime(35, now + 0.11);
+        lowGain.gain.setValueAtTime(0.75, now);
+        lowGain.gain.exponentialRampToValueAtTime(0.001, now + 0.125);
+        lowOsc.connect(lowGain).connect(this.ctx.destination);
+        lowOsc.start(now);
+        lowOsc.stop(now + 0.13);
+
+        const noiseSrc = this.ctx.createBufferSource();
+        noiseSrc.buffer = this.noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1300, now);
+        filter.frequency.exponentialRampToValueAtTime(280, now + 0.18);
+        filter.Q.value = 0.85;
+
+        const noiseGain = this.ctx.createGain();
+        noiseGain.gain.setValueAtTime(0.72, now);
+        noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+        noiseSrc.connect(filter).connect(noiseGain).connect(this.ctx.destination);
+        noiseSrc.start(now);
+        noiseSrc.stop(now + 0.2);
+      }
+
+      playClick(startFreq = 1200, endFreq = 500, duration = 0.06, gainPeak = 0.25) {
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(startFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(80, endFreq), now + duration);
+        gain.gain.setValueAtTime(gainPeak, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain).connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.006);
+      }
+    }
+
+    // ==================== 4. 较圆润的分段战术手套手部构建 ====================
+    function createRoundedSegment(rStart, rEnd, totalLen, material) {
+      const rMid = Math.max(0.0015, (rStart + rEnd) * 0.5);
+      const cylLen = Math.max(0.001, totalLen - rMid * 2);
+      const geo = new THREE.CapsuleGeometry(rMid, cylLen, 10, 16);
+      geo.rotateX(Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, material);
+      if (rStart !== rEnd && rMid > 0) {
+        const ratio = rEnd / rMid;
+        mesh.scale.set(ratio, ratio, 1);
+      }
+      return mesh;
+    }
+
+    function buildSmoothGloveHand(isRightHand, textures) {
+      const side = isRightHand ? 1 : -1;
+      const root = new THREE.Group();
+
+      const sleeveMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        map: textures.colorMap,
+        roughnessMap: textures.roughnessMap,
+        roughness: 0.82,
+        metalness: 0.06
+      });
+
+      const gloveMat = new THREE.MeshStandardMaterial({
+        color: 0x252b36,
+        map: textures.colorMap,
+        roughnessMap: textures.roughnessMap,
+        roughness: 0.64,
+        metalness: 0.16
+      });
+
+      const armorMat = new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        roughness: 0.36,
+        metalness: 0.62
+      });
+
+      const gripMat = new THREE.MeshStandardMaterial({
+        color: 0x161920,
+        roughnessMap: textures.roughnessMap,
+        roughness: 0.88,
+        metalness: 0.06
+      });
+
+      // 前臂与战术腕口
+      const forearm = createRoundedSegment(0.031, 0.042, 0.23, sleeveMat);
+      forearm.position.set(side * 0.012, -0.016, 0.125);
+      forearm.rotation.x = 0.15;
+      root.add(forearm);
+
+      const wristBand = createRoundedSegment(0.028, 0.029, 0.022, armorMat);
+      wristBand.scale.set(1.18, 0.75, 1);
+      wristBand.position.set(0, -0.002, 0.026);
+      root.add(wristBand);
+
+      // 圆润手掌与掌心防滑垫
+      const palm = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.046, 10, 16), gloveMat);
+      palm.rotation.x = Math.PI / 2;
+      palm.scale.set(1.36, 1.0, 0.48);
+      palm.rotation.z = -side * 0.09;
+      root.add(palm);
+
+      const palmPad = new THREE.Mesh(new THREE.CapsuleGeometry(0.019, 0.036, 8, 14), gripMat);
+      palmPad.rotation.x = Math.PI / 2;
+      palmPad.scale.set(1.25, 0.9, 0.35);
+      palmPad.position.set(0, -0.011, 0.002);
+      palmPad.rotation.z = -side * 0.09;
+      root.add(palmPad);
+
+      // 四枚圆润指节护甲
+      const knuckleSpecs = [
+        { x: -side * 0.024, z: -0.034, s: 0.92 },
+        { x: -side * 0.008, z: -0.036, s: 1.02 },
+        { x:  side * 0.008, z: -0.035, s: 0.98 },
+        { x:  side * 0.023, z: -0.032, s: 0.86 }
+      ];
+      for (const ks of knuckleSpecs) {
+        const cap = createRoundedSegment(0.0055 * ks.s, 0.0055 * ks.s, 0.014 * ks.s, armorMat);
+        cap.scale.set(1.1, 0.72, 1);
+        cap.position.set(ks.x, 0.0095, ks.z);
+        cap.rotation.z = -side * 0.09;
+        root.add(cap);
+      }
+
+      // 四根分节手指（近节 + 远节）
+      const fingerSpecs = [
+        { x: -side * 0.024, z: -0.037, l1: 0.026, l2: 0.020, r: 0.0066 },
+        { x: -side * 0.008, z: -0.039, l1: 0.030, l2: 0.022, r: 0.0070 },
+        { x:  side * 0.008, z: -0.038, l1: 0.028, l2: 0.021, r: 0.0066 },
+        { x:  side * 0.023, z: -0.035, l1: 0.022, l2: 0.016, r: 0.0058 }
+      ];
+
+      const fingers = [];
+      for (const fs of fingerSpecs) {
+        const j1 = new THREE.Group();
+        j1.position.set(fs.x, 0.001, fs.z);
+
+        const seg1 = createRoundedSegment(fs.r * 0.9, fs.r, fs.l1, gloveMat);
+        seg1.position.z = -fs.l1 * 0.5;
+        j1.add(seg1);
+
+        const j2 = new THREE.Group();
+        j2.position.z = -fs.l1 * 0.92;
+
+        const seg2 = createRoundedSegment(fs.r * 0.72, fs.r * 0.88, fs.l2, gripMat);
+        seg2.position.z = -fs.l2 * 0.5;
+        j2.add(seg2);
+
+        j1.add(j2);
+        root.add(j1);
+        fingers.push({ j1, j2 });
+      }
+
+      // 分节拇指
+      const thumbPivot = new THREE.Group();
+      thumbPivot.position.set(-side * 0.034, -0.002, -0.012);
+      const thumbSeg = createRoundedSegment(0.0064, 0.0082, 0.036, gloveMat);
+      thumbSeg.position.set(-side * 0.011, 0.002, -0.016);
+      thumbSeg.rotation.y = side * 0.52;
+      thumbPivot.add(thumbSeg);
+      root.add(thumbPivot);
+
+      return { root, fingers, thumbPivot };
+    }
+
+    function applyHandCurl(hand, curl, triggerOverride = null) {
+      hand.fingers.forEach((f, idx) => {
+        const c = idx === 0 && triggerOverride !== null ? triggerOverride : curl;
+        f.j1.rotation.x = -c * 0.9;
+        f.j2.rotation.x = -c * 0.76;
+      });
+      hand.thumbPivot.rotation.x = -curl * 0.45;
+    }
+// ==================== 5. 多部件枪械容器与 scene.glb 绑定 ====================
+    class WeaponAssembly {
+      constructor(scene, camera, audioFeedback, gloveTextures) {
+        this.scene = scene;
+        this.camera = camera;
+        this.audio = audioFeedback;
+        this.textures = gloveTextures;
+
+        // 武器位移/后坐/呼吸根组
+        this.gunHolder = new THREE.Group();
+        this.gunHolder.position.set(0.14, -0.13, -0.38);
+        this.camera.add(this.gunHolder);
+
+        // 外部模型朝向校准层（便于调整枪口方向）
+        this.gunRotFix = new THREE.Group();
+        this.gunHolder.add(this.gunRotFix);
+
+        // 模型挂载组
+        this.gunModelGroup = new THREE.Group();
+        this.gunRotFix.add(this.gunModelGroup);
+
+        // 左右战术手套手部
+        this.rightHand = buildSmoothGloveHand(true, this.textures);
+        this.rightHand.root.position.set(0.02, -0.045, 0.06);
+        this.rightHand.root.rotation.set(0.2, -0.25, -0.25);
+        this.gunHolder.add(this.rightHand.root);
+
+        this.leftHand = buildSmoothGloveHand(false, this.textures);
+        this.leftHand.root.position.set(-0.07, -0.035, -0.14);
+        this.leftHand.root.rotation.set(0.3, 0.45, 0.25);
+        this.gunHolder.add(this.leftHand.root);
+
+        // 可动部件与枪口基准坐标
+        this.magNode = null;
+        this.boltNode = null;
+        this.muzzleNode = null;
+        this.magBasePos = new THREE.Vector3();
+        this.magBaseRot = new THREE.Euler();
+        this.boltBasePos = new THREE.Vector3();
+        this.muzzleLocalPos = new THREE.Vector3(0, 0.01, -0.38);
+
+        // 枪口火光
+        this.muzzleLight = new THREE.PointLight(0xffaa33, 0, 3.8);
+        this.gunRotFix.add(this.muzzleLight);
+
+        this.flashMat = new THREE.MeshBasicMaterial({
+          color: 0xffcc44,
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+          depthWrite: false
+        });
+        this.flashCone = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.12, 8), this.flashMat);
+        this.flashCone.rotation.x = -Math.PI / 2;
+        this.gunRotFix.add(this.flashCone);
+
+        this.buildFallbackGun();
+      }
+
+      buildFallbackGun() {
+        this.gunModelGroup.clear();
+        this.gunRotFix.rotation.set(0, 0, 0);
+
+        const darkMetal = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.78, roughness: 0.34 });
+        const brightMetal = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.88, roughness: 0.24 });
+        const gripMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.24), darkMetal);
+        const handguard = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.04, 0.18), gripMat);
+        handguard.position.set(0, 0.004, -0.2);
+
+        const barrel = createRoundedSegment(0.008, 0.01, 0.14, brightMetal);
+        barrel.position.set(0, 0.01, -0.34);
+
+        const grip = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.08, 0.038), gripMat);
+        grip.position.set(0, -0.055, 0.05);
+        grip.rotation.x = -0.22;
+
+        const mag = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.11, 0.052), gripMat);
+        mag.name = 'Magazine';
+        mag.position.set(0, -0.065, -0.05);
+        mag.rotation.x = 0.15;
+
+        const bolt = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.02, 0.054), brightMetal);
+        bolt.name = 'Bolt';
+        bolt.position.set(0, 0.02, 0.015);
+
+        const muzzle = new THREE.Object3D();
+        muzzle.name = 'Muzzle';
+        muzzle.position.set(0, 0.01, -0.4);
+
+        this.gunModelGroup.add(body, handguard, barrel, grip, mag, bolt, muzzle);
+
+        this.magNode = mag;
+        this.boltNode = bolt;
+        this.muzzleNode = muzzle;
+        this.magBasePos.copy(mag.position);
+        this.magBaseRot.copy(mag.rotation);
+        this.boltBasePos.copy(bolt.position);
+        this.muzzleLocalPos.copy(muzzle.position);
+
+        const titleEl = document.getElementById('modelTitle');
+        if (titleEl) {
+          titleEl.textContent = '内置备用多部件枪械（机匣 / 弹匣 / 枪栓）';
+        }
+      }
+
+      bindImportedGLB(gltfScene, onSummary) {
+        this.gunModelGroup.clear();
+        this.gunRotFix.rotation.set(0, 0, 0);
+
+        gltfScene.position.set(0, 0, 0);
+        gltfScene.rotation.set(0, 0, 0);
+        gltfScene.scale.set(1, 1, 1);
+        gltfScene.updateMatrixWorld(true);
+
+        const box1 = new THREE.Box3().setFromObject(gltfScene);
+        const size1 = new THREE.Vector3();
+        box1.getSize(size1);
+        const maxDim = Math.max(size1.x, size1.y, size1.z) || 1;
+        gltfScene.scale.setScalar(0.52 / maxDim);
+        gltfScene.updateMatrixWorld(true);
+
+        // 若枪身最长边落在 X 轴，自动旋转 -90° 使其沿 Z 轴纵向展开
+        const box2 = new THREE.Box3().setFromObject(gltfScene);
+        const size2 = new THREE.Vector3();
+        box2.getSize(size2);
+        if (size2.x > size2.z * 1.2) {
+          gltfScene.rotation.y = -Math.PI / 2;
+          gltfScene.updateMatrixWorld(true);
+        }
+
+        const box3 = new THREE.Box3().setFromObject(gltfScene);
+        const center3 = new THREE.Vector3();
+        box3.getCenter(center3);
+        gltfScene.position.sub(center3);
+        gltfScene.updateMatrixWorld(true);
+
+        let foundMag = null;
+        let foundBolt = null;
+        let foundMuzzle = null;
+        const names = [];
+
+        gltfScene.traverse((obj) => {
+          if (obj.name) {
+            names.push(obj.name);
+            const lower = obj.name.toLowerCase();
+            if (!foundMag && (lower.includes('mag') || lower.includes('clip') || lower.includes('magzin') || lower.includes('弹匣'))) {
+              foundMag = obj;
+            }
+            if (!foundBolt && (lower.includes('bolt') || lower.includes('slide') || lower.includes('charge') || lower.includes('枪栓'))) {
+              foundBolt = obj;
+            }
+            if (!foundMuzzle && (lower.includes('muzzle') || lower.includes('barrel') || lower.includes('flash') || lower.includes('枪口'))) {
+              foundMuzzle = obj;
+            }
+          }
+        });
+
+        this.gunModelGroup.add(gltfScene);
+        this.gunModelGroup.updateMatrixWorld(true);
+
+        this.magNode = foundMag;
+        this.boltNode = foundBolt;
+        this.muzzleNode = foundMuzzle;
+
+        this.magBasePos.copy(foundMag ? foundMag.position : new THREE.Vector3());
+        this.magBaseRot.copy(foundMag ? foundMag.rotation : new THREE.Euler());
+        this.boltBasePos.copy(foundBolt ? foundBolt.position : new THREE.Vector3());
+
+        if (foundMuzzle) {
+          const wm = new THREE.Vector3();
+          foundMuzzle.getWorldPosition(wm);
+          this.muzzleLocalPos.copy(this.gunRotFix.worldToLocal(wm));
+        } else {
+          const b = new THREE.Box3().setFromObject(this.gunRotFix);
+          this.muzzleLocalPos.set(0, b.max.y * 0.45, b.min.z);
+        }
+
+        if (onSummary) {
+          const magTxt = foundMag ? `弹匣:${foundMag.name}` : '未匹配弹匣节点';
+          const boltTxt = foundBolt ? `枪栓:${foundBolt.name}` : '未匹配枪栓节点';
+          onSummary(`${magTxt} · ${boltTxt}（${names.length}个命名节点）`);
+        }
+      }
+
+      rotateGun90() {
+        this.gunRotFix.rotation.y += Math.PI / 2;
+      }
+
+      showFlash() {
+        this.muzzleLight.position.copy(this.muzzleLocalPos);
+        this.muzzleLight.intensity = 6.5;
+        this.flashCone.position.copy(this.muzzleLocalPos).add(new THREE.Vector3(0, 0, -0.04));
+        this.flashCone.rotation.z = Math.random() * Math.PI * 2;
+        this.flashMat.opacity = 0.9;
+      }
+
+      updateFlash(dt) {
+        this.muzzleLight.intensity = Math.max(0, this.muzzleLight.intensity - 90 * dt);
+        this.flashMat.opacity = Math.max(0, this.flashMat.opacity - 14 * dt);
+      }
+    }
+// ==================== 6. 开火、四段式换弹与防穿模控制器 ====================
+    class WeaponCombatController {
+      constructor(scene, camera, audioFeedback, weaponAssembly) {
+        this.scene = scene;
+        this.camera = camera;
+        this.audio = audioFeedback;
+        this.weapon = weaponAssembly;
+
+        this.magCapacity = 30;
+        this.fireInterval = 0.105;
+        this.reloadDuration = 1.6;
+
+        this.ammo = this.magCapacity;
+        this.firingHeld = false;
+        this.fireCooldown = 0;
+
+        this.isReloading = false;
+        this.reloadElapsed = 0;
+        this.magInSoundDone = false;
+        this.boltSoundDone = false;
+
+        this.recoilZ = 0;
+        this.recoilPitch = 0;
+        this.boltKick = 0;
+        this.triggerSnap = 0;
+
+        this.yaw = 0;
+        this.pitch = 0;
+        this.swayX = 0;
+        this.swayY = 0;
+
+        // 抛壳对象池
+        this.casings = [];
+        this.casingGeo = new THREE.CylinderGeometry(0.0045, 0.005, 0.024, 10);
+        this.casingMat = new THREE.MeshStandardMaterial({
+          color: 0xeab308,
+          metalness: 0.88,
+          roughness: 0.24
+        });
+
+        this.ammoBadge = document.getElementById('ammoBadge');
+        this.actionHint = document.getElementById('actionHint');
+        this.refreshHud();
+      }
+
+      refreshHud() {
+        if (!this.ammoBadge) return;
+        if (this.isReloading) {
+          this.ammoBadge.textContent = `换弹中 · ${this.ammo} / ${this.magCapacity}`;
+          this.ammoBadge.style.color = '#38bdf8';
+        } else {
+          this.ammoBadge.textContent = `${this.ammo} / ${this.magCapacity}`;
+          this.ammoBadge.style.color = this.ammo <= 6 ? '#f87171' : '#fbbf24';
+        }
+      }
+
+      resetState() {
+        this.ammo = this.magCapacity;
+        this.isReloading = false;
+        this.reloadElapsed = 0;
+        this.magInSoundDone = false;
+        this.boltSoundDone = false;
+        this.recoilZ = 0;
+        this.recoilPitch = 0;
+        this.boltKick = 0;
+        this.refreshHud();
+      }
+
+      startReload() {
+        if (this.isReloading || this.ammo >= this.magCapacity) return;
+        this.isReloading = true;
+        this.reloadElapsed = 0;
+        this.magInSoundDone = false;
+        this.boltSoundDone = false;
+        this.firingHeld = false;
+        this.audio.playClick(960, 440, 0.07, 0.28);
+        this.refreshHud();
+      }
+
+      fireOnce() {
+        if (this.isReloading || this.fireCooldown > 0) return;
+        if (this.ammo <= 0) {
+          this.startReload();
+          return;
+        }
+
+        this.ammo -= 1;
+        this.fireCooldown = this.fireInterval;
+        this.refreshHud();
+
+        this.audio.playShot();
+        this.weapon.showFlash();
+
+        this.recoilZ = 0.046;
+        this.recoilPitch = 0.042;
+        this.boltKick = 0.045;
+        this.triggerSnap = 1.0;
+
+        this.pitch = Math.min(1.22, this.pitch + 0.008);
+        this.yaw += (Math.random() - 0.5) * 0.0025;
+
+        this.spawnCasing();
+      }
+
+      spawnCasing() {
+        if (this.casings.length >= 22) {
+          const old = this.casings.shift();
+          this.scene.remove(old);
+        }
+
+        this.weapon.gunRotFix.updateMatrixWorld(true);
+        const ejectOrigin = this.weapon.muzzleLocalPos
+          .clone()
+          .add(new THREE.Vector3(0.018, 0.012, 0.22))
+          .applyMatrix4(this.weapon.gunRotFix.matrixWorld);
+
+        const casing = new THREE.Mesh(this.casingGeo, this.casingMat);
+        casing.position.copy(ejectOrigin);
+
+        const vel = new THREE.Vector3(
+          1.45 + Math.random() * 0.75,
+          1.55 + Math.random() * 0.65,
+          (Math.random() - 0.5) * 0.55
+        ).applyQuaternion(this.camera.quaternion);
+
+        casing.userData = {
+          vel,
+          rotVel: new THREE.Vector3(
+            (Math.random() - 0.5) * 32,
+            18 + Math.random() * 16,
+            (Math.random() - 0.5) * 32
+          ),
+          life: 1.0
+        };
+
+        this.scene.add(casing);
+        this.casings.push(casing);
+      }
+
+      applyLookDelta(dx, dy) {
+        const sens = 0.0042;
+        this.yaw -= dx * sens;
+        this.pitch = THREE.MathUtils.clamp(this.pitch - dy * sens, -1.22, 1.22);
+        this.swayX = THREE.MathUtils.clamp(this.swayX - dx * 0.00032, -0.022, 0.022);
+        this.swayY = THREE.MathUtils.clamp(this.swayY + dy * 0.00032, -0.022, 0.022);
+      }
+
+      // 几何防穿模硬约束
+      applyAntiClipping(gunPos, rightHandPos, leftHandPos, magOffset) {
+        // 1. 限制枪械后坐贴近近裁剪面
+        gunPos.z = Math.min(-0.26, gunPos.z);
+
+        // 2. 限制左右手掌横向越界交叉
+        rightHandPos.x = Math.max(0.012, rightHandPos.x);
+        leftHandPos.x = Math.min(-0.018, leftHandPos.x);
+
+        const dist = rightHandPos.distanceTo(leftHandPos);
+        const minGap = 0.064;
+        if (dist < minGap) {
+          const push = new THREE.Vector3().subVectors(leftHandPos, rightHandPos);
+          if (push.lengthSq() < 1e-6) push.set(-1, 0, 0);
+          push.normalize();
+          leftHandPos.copy(rightHandPos).addScaledVector(push, minGap);
+        }
+
+        // 3. 限制弹匣上推不超过原始安装位
+        magOffset.y = Math.min(0.006, magOffset.y);
+      }
+
+      update(dt, elapsed) {
+        this.camera.rotation.y = this.yaw;
+        this.camera.rotation.x = this.pitch;
+
+        if (this.fireCooldown > 0) this.fireCooldown -= dt;
+        if (this.firingHeld) this.fireOnce();
+
+        this.recoilZ = THREE.MathUtils.lerp(this.recoilZ, 0, Math.min(1, 19 * dt));
+        this.recoilPitch = THREE.MathUtils.lerp(this.recoilPitch, 0, Math.min(1, 18 * dt));
+        this.boltKick = THREE.MathUtils.lerp(this.boltKick, 0, Math.min(1, 23 * dt));
+        this.triggerSnap = THREE.MathUtils.lerp(this.triggerSnap, 0, Math.min(1, 25 * dt));
+        this.swayX = THREE.MathUtils.lerp(this.swayX, 0, Math.min(1, 12 * dt));
+        this.swayY = THREE.MathUtils.lerp(this.swayY, 0, Math.min(1, 12 * dt));
+
+        this.weapon.updateFlash(dt);
+
+        const breathX = Math.cos(elapsed * 2.0) * 0.002;
+        const breathY = Math.sin(elapsed * 4.0) * 0.002;
+
+        const gunPos = new THREE.Vector3(
+          0.14 + breathX + this.swayX,
+          -0.13 + breathY + this.swayY,
+          -0.38 + this.recoilZ
+        );
+        const gunRot = new THREE.Euler(
+          this.recoilPitch * 0.72 + this.swayY * 1.2,
+          -this.swayX * 1.3,
+          -this.swayX * 1.6
+        );
+
+        const rHandPos = new THREE.Vector3(0.02, -0.045, 0.06);
+        const rHandRot = new THREE.Euler(0.2, -0.25, -0.25);
+
+        const lHandPos = new THREE.Vector3(-0.07, -0.035, -0.14);
+        const lHandRot = new THREE.Euler(0.3, 0.45, 0.25);
+
+        const magOffset = new THREE.Vector3(0, 0, 0);
+        let magRotOffsetX = 0;
+        let boltOffsetZ = this.boltKick;
+
+        let rCurl = 0.66;
+        let lCurl = 0.64;
+        let rTrigger = this.firingHeld ? 0.94 : 0.66 - this.triggerSnap * 0.25;
+
+        if (this.isReloading) {
+          this.reloadElapsed += dt;
+          const p = Math.min(1, this.reloadElapsed / this.reloadDuration);
+
+          if (p < 0.28) {
+            // 阶段 1：卸弹匣
+            const k = p / 0.28;
+            const ease = k * k * (3 - 2 * k);
+            if (this.actionHint) this.actionHint.textContent = '换弹 1/4 · 卸出弹匣';
+            gunRot.z += 0.22 * ease;
+            gunRot.x -= 0.12 * ease;
+            lHandPos.lerp(new THREE.Vector3(-0.02, -0.135, -0.05), ease);
+            magOffset.set(0, -0.125 * ease, 0.02 * ease);
+            magRotOffsetX = 0.16 * ease;
+            lCurl = 0.85;
+          } else if (p < 0.56) {
+            // 阶段 2：装入新弹匣
+            const k = (p - 0.28) / 0.28;
+            const ease = k * k * (3 - 2 * k);
+            if (this.actionHint) this.actionHint.textContent = '换弹 2/4 · 装入新弹匣';
+            gunRot.z += 0.22;
+            gunRot.x -= 0.12;
+            const rem = 1 - ease;
+            lHandPos.set(-0.02, -0.05 - 0.085 * rem, -0.05);
+            magOffset.set(0, -0.125 * rem, 0.02 * rem);
+            magRotOffsetX = 0.16 * rem;
+            lCurl = 0.85;
+
+            if (k > 0.82 && !this.magInSoundDone) {
+              this.magInSoundDone = true;
+              this.audio.playClick(1180, 1620, 0.06, 0.3);
+            }
+          } else if (p < 0.82) {
+            // 阶段 3：拉栓上膛
+            const k = (p - 0.56) / 0.26;
+            const ease = k * k * (3 - 2 * k);
+            if (this.actionHint) this.actionHint.textContent = '换弹 3/4 · 拉栓上膛';
+            gunRot.z += 0.22 * (1 - ease);
+            gunRot.x -= 0.12 * (1 - ease);
+            lHandPos.lerp(new THREE.Vector3(-0.07, -0.035, -0.14), ease);
+
+            const pull = Math.sin(k * Math.PI);
+            boltOffsetZ = 0.062 * pull;
+            rHandPos.x += 0.025 * pull;
+            rHandPos.y += 0.012 * pull;
+            rHandPos.z += 0.042 * pull;
+            rTrigger = null;
+          } else {
+            // 阶段 4：闭锁完成
+            if (this.actionHint) this.actionHint.textContent = '换弹 4/4 · 闭锁完成';
+            if (!this.boltSoundDone) {
+              this.boltSoundDone = true;
+              this.audio.playClick(1780, 820, 0.065, 0.3);
+            }
+          }
+
+          if (p >= 1) {
+            this.resetState();
+            if (this.actionHint) this.actionHint.textContent = '待机 · 换弹完成';
+          }
+        } else if (this.actionHint) {
+          this.actionHint.textContent = this.firingHeld
+            ? '连续射击中 · 滑动画面转动视角'
+            : '待机 · 滑动画面转动第一人称视角';
+        }
+
+        this.applyAntiClipping(gunPos, rHandPos, lHandPos, magOffset);
+
+        this.weapon.gunHolder.position.copy(gunPos);
+        this.weapon.gunHolder.rotation.copy(gunRot);
+
+        this.weapon.rightHand.root.position.copy(rHandPos);
+        this.weapon.rightHand.root.rotation.copy(rHandRot);
+
+        this.weapon.leftHand.root.position.copy(lHandPos);
+        this.weapon.leftHand.root.rotation.copy(lHandRot);
+
+        applyHandCurl(this.weapon.rightHand, rCurl, rTrigger);
+        applyHandCurl(this.weapon.leftHand, lCurl, null);
+
+        if (this.weapon.magNode) {
+          this.weapon.magNode.position.copy(this.weapon.magBasePos).add(magOffset);
+          this.weapon.magNode.rotation.x = this.weapon.magBaseRot.x + magRotOffsetX;
+        }
+        if (this.weapon.boltNode) {
+          this.weapon.boltNode.position.z = this.weapon.boltBasePos.z + boltOffsetZ;
+        }
+
+        // 更新抛壳
+        for (let i = this.casings.length - 1; i >= 0; i--) {
+          const c = this.casings[i];
+          c.userData.life -= dt;
+          c.userData.vel.y -= 9.8 * dt;
+          c.position.addScaledVector(c.userData.vel, dt);
+          c.rotation.x += c.userData.rotVel.x * dt;
+          c.rotation.y += c.userData.rotVel.y * dt;
+          c.rotation.z += c.userData.rotVel.z * dt;
+
+          if (c.position.y < 0.01) {
+            c.position.y = 0.01;
+            c.userData.vel.y = Math.abs(c.userData.vel.y) * 0.32;
+            c.userData.vel.x *= 0.6;
+            c.userData.vel.z *= 0.6;
+          }
+
+          if (c.userData.life <= 0) {
+            this.scene.remove(c);
+            this.casings.splice(i, 1);
+          }
+        }
+      }
+    }
+
+    // ==================== 7. 主程序装配与启动 ====================
+    setupGestureBlockers();
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1b2432);
+
+    const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.03, 150);
+    camera.position.set(0, 1.65, 0);
+    camera.rotation.order = 'YXZ';
+    scene.add(camera);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    document.getElementById('canvasHost').appendChild(renderer.domElement);
+
+    // 稳定直接光照（避免部分移动浏览器离屏环境烘焙导致黑屏）
+    scene.add(new THREE.AmbientLight(0xdbeafe, 1.2));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    keyLight.position.set(3.5, 6.5, 4.5);
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.85);
+    fillLight.position.set(-4, 3, -3);
+    scene.add(fillLight);
+
+    // 地面参考
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(80, 80),
+      new THREE.MeshStandardMaterial({ color: 0x253142, roughness: 0.85 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+
+    const grid = new THREE.GridHelper(60, 30, 0x64748b, 0x334155);
+    grid.position.y = 0.005;
+    scene.add(grid);
+
+    const audio = new AudioFeedback();
+    const gloveTextures = createGloveSurfaceTextures();
+    const weapon = new WeaponAssembly(scene, camera, audio, gloveTextures);
+    const controller = new WeaponCombatController(scene, camera, audio, weapon);
+
+    const loader = new GLTFLoader();
+    let blobUrl = null;
+    const titleEl = document.getElementById('modelTitle');
+    const hintEl = document.getElementById('actionHint');
+
+    function loadModelFromUrl(url, isAutoProbe) {
+      loader.load(
+        url,
+        (gltf) => {
+          weapon.bindImportedGLB(gltf.scene, (summary) => {
+            if (titleEl) titleEl.textContent = `scene.glb · ${summary}`;
+          });
+          controller.resetState();
+          if (hintEl) hintEl.textContent = '已载入 · 可开火或换弹';
+        },
+        undefined,
+        () => {
+          if (hintEl) {
+            hintEl.textContent = isAutoProbe
+              ? '未找到同目录 scene.glb（可点右上角选文件）'
+              : '模型载入失败，保留当前枪械';
+          }
+        }
+      );
+    }
+
+    loadModelFromUrl('./scene.glb', true);
+
+    // 交互绑定
+    const fireBtn = document.getElementById('fireButton');
+    const reloadBtn = document.getElementById('reloadButton');
+    const rotateBtn = document.getElementById('rotateGunBtn');
+    const glbInput = document.getElementById('glbInput');
+
+    fireBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      audio.unlock();
+      controller.firingHeld = true;
+      controller.fireOnce();
+    });
+    const releaseFire = () => {
+      controller.firingHeld = false;
+    };
+    fireBtn.addEventListener('pointerup', releaseFire);
+    fireBtn.addEventListener('pointercancel', releaseFire);
+    fireBtn.addEventListener('pointerleave', releaseFire);
+
+    reloadBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      audio.unlock();
+      controller.startReload();
+    });
+
+    rotateBtn.addEventListener('click', () => {
+      audio.unlock();
+      weapon.rotateGun90();
+    });
+
+    glbInput.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      audio.unlock();
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      blobUrl = URL.createObjectURL(file);
+      if (hintEl) hintEl.textContent = `正在解析 ${file.name} ...`;
+      loadModelFromUrl(blobUrl, false);
+    });
+
+    // 单指滑屏转动第一人称视角
+    let lookTouchId = null;
+    let lastPt = null;
+    const dom = renderer.domElement;
+
+    dom.addEventListener(
+      'touchstart',
+      (e) => {
+        audio.unlock();
+        for (const t of e.changedTouches) {
+          if (lookTouchId === null) {
+            lookTouchId = t.identifier;
+            lastPt = { x: t.clientX, y: t.clientY };
+            break;
+          }
+        }
+      },
+      { passive: true }
+    );
+
+    dom.addEventListener(
+      'touchmove',
+      (e) => {
+        if (lookTouchId === null || !lastPt) return;
+        for (const t of e.changedTouches) {
+          if (t.identifier === lookTouchId) {
+            const dx = t.clientX - lastPt.x;
+            const dy = t.clientY - lastPt.y;
+            lastPt = { x: t.clientX, y: t.clientY };
+            controller.applyLookDelta(dx, dy);
+            break;
+          }
+        }
+      },
+      { passive: true }
+    );
+
+    const endTouch = (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === lookTouchId) {
+          lookTouchId = null;
+          lastPt = null;
+          break;
+        }
+      }
+    };
+    dom.addEventListener('touchend', endTouch, { passive: true });
+    dom.addEventListener('touchcancel', endTouch, { passive: true });
+
+    // 桌面鼠标拖拽兜底
+    let dragging = false;
+    let prevX = 0;
+    let prevY = 0;
+    dom.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      audio.unlock();
+      dragging = true;
+      prevX = e.clientX;
+      prevY = e.clientY;
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - prevX;
+      const dy = e.clientY - prevY;
+      prevX = e.clientX;
+      prevY = e.clientY;
+      controller.applyLookDelta(dx, dy);
+    });
+    window.addEventListener('mouseup', () => {
+      dragging = false;
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.elapsedTime;
+      controller.update(dt, elapsed);
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>

@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FPS 移动端武器检视与射击测试</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #181b20; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+    #canvas-wrap { position: fixed; inset: 0; z-index: 1; }
+
+    /* 外扩十字准星（开火临时上跳外扩，停火平滑回正） */
+    #crosshair {
+      position: fixed; left: 50%; top: 50%; width: 0; height: 0;
+      pointer-events: none; z-index: 10; transform: translate(0px, 0px);
+    }
+    .ch-bar { position: absolute; background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 2px rgba(0, 0, 0, 0.85); }
+    #ch-dot { width: 3px; height: 3px; left: -1.5px; top: -1.5px; background: #ff4d4f; }
+    #ch-top { width: 2px; height: 10px; left: -1px; bottom: 6px; }
+    #ch-bottom { width: 2px; height: 10px; left: -1px; top: 6px; }
+    #ch-left { height: 2px; width: 10px; top: -1px; right: 6px; }
+    #ch-right { height: 2px; width: 10px; top: -1px; left: 6px; }
+
+    /* 顶部极简栏：导入GLB + 弹药状态 */
+    #top-bar {
+      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20;
+      display: flex; justify-content: space-between; align-items: center; pointer-events: none;
+    }
+    .pill-btn {
+      pointer-events: auto; background: rgba(24, 28, 36, 0.78); color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 8px;
+      padding: 8px 14px; font-size: 13px; font-weight: 600; backdrop-filter: blur(6px);
+    }
+    .pill-btn:active { background: rgba(59, 130, 246, 0.75); }
+    #hud-ammo {
+      color: #f8fafc; font-size: 18px; font-weight: 700;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85); background: rgba(24, 28, 36, 0.55);
+      padding: 6px 12px; border-radius: 8px;
+    }
+
+    /* 移动端虚拟摇杆与触控按钮层 */
+    #touch-ui { position: fixed; inset: 0; z-index: 15; pointer-events: none; }
+    #joy-zone { position: absolute; left: 0; bottom: 0; width: 42%; height: 65%; pointer-events: auto; }
+    #look-zone { position: absolute; right: 0; top: 0; width: 58%; height: 100%; pointer-events: auto; }
+
+    #joy-base {
+      position: absolute; width: 112px; height: 112px; border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.26); background: rgba(255, 255, 255, 0.06);
+      display: none; transform: translate(-50%, -50%); pointer-events: none;
+    }
+    #joy-stick {
+      position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; border-radius: 50%;
+      background: rgba(255, 255, 255, 0.45); transform: translate(-50%, -50%);
+    }
+
+    .act-btn {
+      position: absolute; pointer-events: auto; border-radius: 50%;
+      background: rgba(20, 24, 32, 0.62); border: 1.5px solid rgba(255, 255, 255, 0.28);
+      color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center;
+      backdrop-filter: blur(4px);
+    }
+    .act-btn:active, .act-btn.active { background: rgba(239, 68, 68, 0.72); border-color: #fca5a5; transform: scale(0.95); }
+    #btn-fire { right: 26px; bottom: 32px; width: 84px; height: 84px; font-size: 16px; }
+    #btn-reload { right: 124px; bottom: 26px; width: 56px; height: 56px; font-size: 13px; }
+    #btn-bolt { right: 118px; bottom: 94px; width: 54px; height: 54px; font-size: 12px; }
+    #btn-switch { right: 28px; bottom: 130px; width: 56px; height: 56px; font-size: 13px; }
+    #btn-inspect { right: 94px; bottom: 158px; width: 50px; height: 50px; font-size: 12px; }
+    #btn-jump { right: 192px; bottom: 32px; width: 52px; height: 52px; font-size: 13px; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <div id="crosshair">
+    <div id="ch-dot" class="ch-bar"></div>
+    <div id="ch-top" class="ch-bar"></div>
+    <div id="ch-bottom" class="ch-bar"></div>
+    <div id="ch-left" class="ch-bar"></div>
+    <div id="ch-right" class="ch-bar"></div>
+  </div>
+
+  <div id="top-bar">
+    <label class="pill-btn" for="glb-input">导入 .glb 模型</label>
+    <input id="glb-input" type="file" accept=".glb,.gltf" style="display:none" />
+    <div id="hud-ammo">未导入枪模 (请点左上导入)</div>
+  </div>
+
+  <div id="touch-ui">
+    <div id="joy-zone"></div>
+    <div id="look-zone"></div>
+    <div id="joy-base"><div id="joy-stick"></div></div>
+
+    <div id="btn-fire" class="act-btn">开火</div>
+    <div id="btn-reload" class="act-btn">换弹</div>
+    <div id="btn-bolt" class="act-btn">拉栓</div>
+    <div id="btn-switch" class="act-btn">切刀</div>
+    <div id="btn-inspect" class="act-btn">检视</div>
+    <div id="btn-jump" class="act-btn">跳</div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const wrap = document.getElementById('canvas-wrap');
+    const glbInput = document.getElementById('glb-input');
+    const ammoEl = document.getElementById('hud-ammo');
+    const crosshairEl = document.getElementById('crosshair');
+    const chTop = document.getElementById('ch-top');
+    const chBottom = document.getElementById('ch-bottom');
+    const chLeft = document.getElementById('ch-left');
+    const chRight = document.getElementById('ch-right');
+
+    // 1. 轻量级渲染器与纯地面舞台（零多余地图，省算力）
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x20242c);
+    scene.fog = new THREE.Fog(0x20242c, 22, 70);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.03, 100);
+    const playerRoot = new THREE.Group();
+    playerRoot.position.set(0, 1.7, 0);
+    const pitchRoot = new THREE.Group();
+    playerRoot.add(pitchRoot);
+    pitchRoot.add(camera);
+    scene.add(playerRoot);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    wrap.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 1.1));
+    const hemi = new THREE.HemisphereLight(0xf8fafc, 0x334155, 0.9);
+    scene.add(hemi);
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.8);
+    dirLight.position.set(6, 12, 8);
+    scene.add(dirLight);
+
+    // 仅保留一张轻量网格地面用于行走参照与承接弹痕/蛋壳
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(80, 80),
+      new THREE.MeshStandardMaterial({ map: makeFloorTex(), roughness: 0.88 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+    const rayTargets = [floor];
+
+    function makeFloorTex() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#323741';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = '#252932';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, 1, 254, 254);
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(32, 32);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+
+    // 2. 弹痕与刀痕贴图池（打到地上清晰留痕）
+    const bulletHoleTex = (() => {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 56);
+      g.addColorStop(0, 'rgba(8,8,10,0.96)');
+      g.addColorStop(0.28, 'rgba(20,22,26,0.82)');
+      g.addColorStop(0.65, 'rgba(35,38,44,0.28)');
+      g.addColorStop(1, 'rgba(35,38,44,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = 'rgba(12,12,14,0.85)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 + Math.random() * 0.3;
+        const r = 18 + Math.random() * 34;
+        ctx.beginPath();
+        ctx.moveTo(64 + Math.cos(a) * 6, 64 + Math.sin(a) * 6);
+        ctx.lineTo(64 + Math.cos(a + 0.1) * r, 64 + Math.sin(a + 0.1) * r);
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    })();
+
+    const decalGeo = new THREE.PlaneGeometry(0.16, 0.16);
+    const decalMat = new THREE.MeshBasicMaterial({
+      map: bulletHoleTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2
+    });
+    const decals = [];
+
+    function spawnDecal(point, normal, scaleX = 1, scaleY = 1) {
+      const m = new THREE.Mesh(decalGeo, decalMat);
+      m.scale.set(scaleX, scaleY, 1);
+      m.position.copy(point).addScaledVector(normal, 0.004);
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+      m.rotateZ(Math.random() * Math.PI * 2);
+      scene.add(m);
+      decals.push(m);
+      if (decals.length > 180) scene.remove(decals.shift());
+    }
+
+    // 3. 抛壳（黄铜蛋壳，开火飞出并落地弹跳）
+    const shellGeo = new THREE.CylinderGeometry(0.0075, 0.0085, 0.04, 8);
+    shellGeo.rotateZ(Math.PI / 2);
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.88, roughness: 0.25 });
+    const shells = [];
+
+    function spawnShell(pos, rightDir, upDir, fwdDir) {
+      const m = new THREE.Mesh(shellGeo, shellMat);
+      m.position.copy(pos);
+      const vel = new THREE.Vector3()
+        .addScaledVector(rightDir, 2.3 + Math.random() * 0.8)
+        .addScaledVector(upDir, 1.8 + Math.random() * 0.6)
+        .addScaledVector(fwdDir, -0.4 + (Math.random() - 0.5) * 0.5);
+      const angVel = new THREE.Vector3((Math.random() - 0.5) * 26, (Math.random() - 0.5) * 26, (Math.random() - 0.5) * 26);
+      scene.add(m);
+      shells.push({ mesh: m, vel, angVel, bounced: false });
+      if (shells.length > 50) scene.remove(shells.shift().mesh);
+    }
+
+    // 4. 战术手套双臂构建（分指关节，防穿模贴合握把与护木）
+    function createGloveArm(isLeft) {
+      const sign = isLeft ? -1 : 1;
+      const root = new THREE.Group();
+      const fabric = new THREE.MeshStandardMaterial({ color: 0x3b4238, roughness: 0.85 });
+      const leather = new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.65 });
+      const guard = new THREE.MeshStandardMaterial({ color: 0x121417, roughness: 0.35, metalness: 0.45 });
+      const sleeve = new THREE.MeshStandardMaterial({ color: 0x2a2f37, roughness: 0.9 });
+
+      const forearmGeo = new THREE.CylinderGeometry(0.035, 0.045, 0.33, 14);
+      forearmGeo.rotateX(Math.PI / 2);
+      const forearm = new THREE.Mesh(forearmGeo, sleeve);
+      forearm.position.set(0, -0.008, 0.205);
+      root.add(forearm);
+
+      const palm = new THREE.Group();
+      root.add(palm);
+
+      const palmBody = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.024, 0.076), fabric);
+      palmBody.position.set(0, 0.004, -0.032);
+      const palmPad = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.012, 0.072), leather);
+      palmPad.position.set(0, -0.008, -0.032);
+      const knuckle = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.015, 0.02), guard);
+      knuckle.position.set(0, 0.015, -0.062);
+      palm.add(palmBody, palmPad, knuckle);
+
+      const fingers = [];
+      const specs = [
+        { name: 'index',  x: -sign * 0.023, l1: 0.029, l2: 0.023, r: 0.0074 },
+        { name: 'middle', x: -sign * 0.008, l1: 0.033, l2: 0.025, r: 0.0078 },
+        { name: 'ring',   x:  sign * 0.008, l1: 0.030, l2: 0.023, r: 0.0074 },
+        { name: 'pinky',  x:  sign * 0.022, l1: 0.024, l2: 0.018, r: 0.0066 }
+      ];
+      for (const s of specs) {
+        const j1 = new THREE.Group();
+        j1.position.set(s.x, 0.002, -0.07);
+        palm.add(j1);
+        const m1 = new THREE.Mesh(new THREE.CapsuleGeometry(s.r, s.l1 * 0.65, 4, 8), fabric);
+        m1.rotation.x = Math.PI / 2;
+        m1.position.z = -s.l1 * 0.5;
+        j1.add(m1);
+
+        const j2 = new THREE.Group();
+        j2.position.set(0, 0, -s.l1);
+        j1.add(j2);
+        const m2 = new THREE.Mesh(new THREE.CapsuleGeometry(s.r * 0.9, s.l2 * 0.7, 4, 8), leather);
+        m2.rotation.x = Math.PI / 2;
+        m2.position.z = -s.l2 * 0.5;
+        j2.add(m2);
+        fingers.push({ name: s.name, j1, j2 });
+      }
+
+      const thumb = new THREE.Group();
+      thumb.position.set(-sign * 0.033, -0.006, -0.026);
+      const tMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.0088, 0.034, 4, 8), leather);
+      tMesh.rotation.x = Math.PI / 2;
+      tMesh.position.z = -0.02;
+      thumb.add(tMesh);
+      palm.add(thumb);
+
+      function setPose(pose, trigger = 0) {
+        if (pose === 'grip') {
+          fingers.forEach((f) => {
+            if (f.name === 'index') {
+              f.j1.rotation.x = 0.35 + trigger * 0.4;
+              f.j2.rotation.x = 0.65 + trigger * 0.5;
+            } else {
+              f.j1.rotation.x = 1.15;
+              f.j2.rotation.x = 1.35;
+            }
+          });
+          thumb.rotation.set(0.55, sign * 0.65, -sign * 0.35);
+        } else if (pose === 'forend') {
+          fingers.forEach((f, i) => {
+            f.j1.rotation.x = 0.72 + i * 0.05;
+            f.j2.rotation.x = 0.95;
+          });
+          thumb.rotation.set(0.28, -sign * 0.5, sign * 0.25);
+        } else if (pose === 'grab') {
+          fingers.forEach((f) => { f.j1.rotation.x = 0.98; f.j2.rotation.x = 1.12; });
+          thumb.rotation.set(0.45, -sign * 0.55, 0);
+        } else {
+          fingers.forEach((f, i) => { f.j1.rotation.x = 0.28 + i * 0.05; f.j2.rotation.x = 0.35; });
+          thumb.rotation.set(0.2, -sign * 0.3, 0);
+        }
+      }
+
+      return { root, palm, setPose };
+    }
+
+    // 5. 武器挂点（主武器导入容器 + 枪口焰 + 抛壳锚点 + 战术小刀）
+    const weaponPivot = new THREE.Group();
+    const RIFLE_POS = new THREE.Vector3(0.21, -0.22, -0.44);
+    const RIFLE_ROT = new THREE.Euler(0.015, -0.025, 0);
+    weaponPivot.position.copy(RIFLE_POS);
+    weaponPivot.rotation.copy(RIFLE_ROT);
+    camera.add(weaponPivot);
+
+    const rifleRig = new THREE.Group();
+    const knifeRig = new THREE.Group();
+    knifeRig.visible = false;
+    weaponPivot.add(rifleRig, knifeRig);
+
+    const rightArm = createGloveArm(false);
+    rightArm.root.position.set(0.012, -0.068, 0.145);
+    rightArm.root.rotation.set(0.42, -0.08, -0.14);
+    rightArm.setPose('grip');
+    rifleRig.add(rightArm.root);
+
+    const leftArm = createGloveArm(true);
+    const LEFT_FOREND_POS = new THREE.Vector3(-0.048, -0.032, -0.175);
+    const LEFT_FOREND_ROT = new THREE.Euler(0.16, 0.42, 0.62);
+    leftArm.root.position.copy(LEFT_FOREND_POS);
+    leftArm.root.rotation.copy(LEFT_FOREND_ROT);
+    leftArm.setPose('forend');
+    rifleRig.add(leftArm.root);
+
+    // 外部导入模型容器（不自己做假枪，省算力！）
+    const importedGunContainer = new THREE.Group();
+    rifleRig.add(importedGunContainer);
+
+    let magazineNode = null;
+    let magBasePos = new THREE.Vector3();
+    let magBaseRot = new THREE.Euler();
+    let boltNode = null;
+    let boltBasePos = new THREE.Vector3();
+    let hasGunModel = false;
+
+    const muzzleAnchor = new THREE.Object3D();
+    muzzleAnchor.position.set(0, 0.02, -0.56);
+    rifleRig.add(muzzleAnchor);
+
+    const ejectAnchor = new THREE.Object3D();
+    ejectAnchor.position.set(0.028, 0.028, -0.075);
+    rifleRig.add(ejectAnchor);
+
+    // 枪口火光
+    const muzzleFlash = new THREE.Group();
+    const flashMat = new THREE.MeshBasicMaterial({
+      color: 0xffb703, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false
+    });
+    for (let i = 0; i < 3; i++) {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.055), flashMat);
+      p.rotation.z = (i * Math.PI) / 3;
+      p.rotation.y = Math.PI / 2;
+      p.position.z = -0.06;
+      muzzleFlash.add(p);
+    }
+    muzzleFlash.visible = false;
+    muzzleAnchor.add(muzzleFlash);
+
+    // 解析并挂载用户的分体 .glb 模型（自动识别弹匣、枪栓、护木尺寸）
+    function mountUserGLB(gltfScene) {
+      importedGunContainer.clear();
+      magazineNode = null;
+      boltNode = null;
+
+      // 1. 归一化大小与朝向（确保枪口朝 -Z 正前方）
+      const rawBox = new THREE.Box3().setFromObject(gltfScene);
+      const size = rawBox.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      gltfScene.scale.setScalar(0.78 / maxDim);
+      if (size.x > size.z * 1.35) gltfScene.rotation.y = Math.PI / 2;
+
+      gltfScene.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(gltfScene);
+      const center = box.getCenter(new THREE.Vector3());
+      gltfScene.position.sub(center);
+      gltfScene.position.y += 0.012;
+      gltfScene.position.z -= 0.16;
+
+      // 2. 自动扫描分体节点（弹匣、枪栓/拉机柄、枪口前端）
+      gltfScene.traverse((child) => {
+        const n = (child.name || '').toLowerCase().trim();
+        if (!magazineNode && (n.includes('magzin') || n.includes('mag') || n.includes('clip'))) {
+          magazineNode = child;
+          magBasePos.copy(child.position);
+          magBaseRot.copy(child.rotation);
+        }
+        if (!boltNode && (n.includes('bolt') || n.includes('slide') || n.includes('charge') || n.includes('fa_low'))) {
+          boltNode = child;
+          boltBasePos.copy(child.position);
+        }
+      });
+
+      // 根据模型实际前端更新枪口火光位置
+      gltfScene.updateMatrixWorld(true);
+      const finalBox = new THREE.Box3().setFromObject(gltfScene);
+      muzzleAnchor.position.set(0, (finalBox.min.y + finalBox.max.y) * 0.5 + 0.015, finalBox.min.z);
+
+      importedGunContainer.add(gltfScene);
+      hasGunModel = true;
+      state.activeSlot = 'rifle';
+      rifleRig.visible = true;
+      knifeRig.visible = false;
+      updateAmmoHUD();
+      // 导入切出时立刻执行一次拉栓上膛动作！
+      triggerBoltPull();
+    }
+
+    const loader = new GLTFLoader();
+    // 支持点击按钮手动选择任意本地 .glb
+    glbInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      loader.load(url, (gltf) => {
+        mountUserGLB(gltf.scene);
+        URL.revokeObjectURL(url);
+      });
+    });
+    // 同时静默尝试同目录 ./scene.glb
+    loader.load('./scene.glb', (gltf) => mountUserGLB(gltf.scene), undefined, () => {});
+
+    // 独立战术小刀（不占多余算力，切刀即用）
+    const rightArmKnife = createGloveArm(false);
+    rightArmKnife.root.position.set(0.02, -0.04, 0.12);
+    rightArmKnife.root.rotation.set(0.18, -0.12, -0.35);
+    rightArmKnife.setPose('grip');
+    knifeRig.add(rightArmKnife.root);
+
+    const leftArmKnife = createGloveArm(true);
+    leftArmKnife.root.position.set(-0.24, -0.11, 0.02);
+    leftArmKnife.root.rotation.set(0.22, 0.45, 0.35);
+    leftArmKnife.setPose('open');
+    knifeRig.add(leftArmKnife.root);
+
+    const knifePivot = new THREE.Group();
+    knifePivot.position.set(-0.006, 0.008, -0.055);
+    rightArmKnife.palm.add(knifePivot);
+
+    (() => {
+      const hMat = new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: 0.55 });
+      const bMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.94, roughness: 0.16 });
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.025, 0.11), hMat);
+      handle.position.z = 0.015;
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.042, 0.012), hMat);
+      guard.position.set(0, 0.003, -0.042);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.024, 0.15), bMat);
+      blade.position.set(0, 0.004, -0.12);
+      knifePivot.add(handle, guard, blade);
+    })();
+
+    // 6. 状态机：开火联动、切枪必拉栓、分体换弹、小刀挥砍、准星平滑回正
+    const state = {
+      activeSlot: 'rifle',
+      ammoInMag: 30,
+      magCapacity: 30,
+      reserveAmmo: 120,
+      isFiring: false,
+      fireCooldown: 0,
+      fireInterval: 0.105,
+      flashTimer: 0,
+
+      isReloading: false,
+      reloadTime: 0,
+      reloadDuration: 2.25,
+
+      isChambering: false,   // 切枪拉栓 / 手动拉栓动作
+      chamberTime: 0,
+      chamberDuration: 0.68,
+
+      isInspecting: false,
+      inspectTime: 0,
+      inspectDuration: 2.4,
+
+      knifeSwingTime: 0,
+      knifeSwinging: false,
+      knifeHitDone: false,
+
+      baseYaw: 0,
+      basePitch: 0,
+      recoilPitch: 0,        // 瞬时后坐上跳角（松火后自动平滑归零）
+      recoilYaw: 0,
+      chSpread: 0,           // 外扩十字像素
+      chKickY: 0,            // 准星临时上跳像素
+
+      gunKickZ: 0,
+      gunKickPitch: 0,
+      boltOffsetZ: 0,        // 枪栓后坐行程
+
+      vel: new THREE.Vector3(),
+      onGround: true,
+      walkPhase: 0
+    };
+
+    const raycaster = new THREE.Raycaster();
+
+    function updateAmmoHUD() {
+      if (state.activeSlot === 'knife') {
+        ammoEl.textContent = '战术小刀';
+      } else if (!hasGunModel) {
+        ammoEl.textContent = '请先导入 .glb';
+      } else {
+        ammoEl.textContent = `${state.ammoInMag} / ${state.reserveAmmo}`;
+      }
+    }
+
+    // 每次切出步枪或点击“拉栓”时执行完整拉栓上膛动画
+    function triggerBoltPull() {
+      if (state.activeSlot !== 'rifle' || state.isReloading) return;
+      state.isInspecting = false;
+      state.isChambering = true;
+      state.chamberTime = 0;
+    }
+
+    function toggleWeapon() {
+      state.isReloading = false;
+      state.isInspecting = false;
+      state.isChambering = false;
+      state.knifeSwinging = false;
+      resetMagAndLeftArm();
+
+      if (state.activeSlot === 'rifle') {
+        state.activeSlot = 'knife';
+        rifleRig.visible = false;
+        knifeRig.visible = true;
+      } else {
+        state.activeSlot = 'rifle';
+        rifleRig.visible = true;
+        knifeRig.visible = false;
+        // 每次把枪切出来必拉栓！
+        triggerBoltPull();
+      }
+      updateAmmoHUD();
+    }
+
+    function resetMagAndLeftArm() {
+      if (magazineNode) {
+        magazineNode.position.copy(magBasePos);
+        magazineNode.rotation.copy(magBaseRot);
+        magazineNode.visible = true;
+      }
+      leftArm.root.position.copy(LEFT_FOREND_POS);
+      leftArm.root.rotation.copy(LEFT_FOREND_ROT);
+      leftArm.setPose('forend');
+    }
+
+    function startReload() {
+      if (state.activeSlot !== 'rifle' || state.isReloading || state.isChambering) return;
+      if (state.ammoInMag >= state.magCapacity || state.reserveAmmo <= 0) return;
+      state.isInspecting = false;
+      state.isReloading = true;
+      state.reloadTime = 0;
+    }
+
+    function startInspect() {
+      if (state.isReloading || state.isChambering || state.knifeSwinging) return;
+      state.isInspecting = true;
+      state.inspectTime = 0;
+    }
+
+    // 开枪联动：枪口火光 + 蛋壳抛飞 + 枪栓后坐 + 地面弹痕 + 准星临时上跳
+    function fireShot() {
+      if (state.isChambering || state.isReloading) return;
+      if (state.ammoInMag <= 0) { startReload(); return; }
+
+      state.isInspecting = false;
+      state.ammoInMag -= 1;
+      state.fireCooldown = state.fireInterval;
+      state.flashTimer = 0.042;
+      updateAmmoHUD();
+
+      // 枪身、枪栓、扳机指同步联动
+      state.gunKickZ = 0.046;
+      state.gunKickPitch = 0.052;
+      state.boltOffsetZ = 0.072;
+      rightArm.setPose('grip', 1.0);
+
+      // 临时后坐力（松开后慢慢恢复到开火前位置）
+      state.recoilPitch = Math.min(0.13, state.recoilPitch + 0.015 + Math.random() * 0.005);
+      state.recoilYaw = THREE.MathUtils.clamp(state.recoilYaw + (Math.random() - 0.5) * 0.01, -0.08, 0.08);
+      state.chSpread = Math.min(26, state.chSpread + 7.2);
+      state.chKickY = Math.min(24, state.chKickY + 6.5);
+
+      // 抛壳
+      ejectAnchor.updateWorldMatrix(true, false);
+      const ePos = new THREE.Vector3();
+      const eQuat = new THREE.Quaternion();
+      ejectAnchor.getWorldPosition(ePos);
+      ejectAnchor.getWorldQuaternion(eQuat);
+      spawnShell(
+        ePos,
+        new THREE.Vector3(1, 0, 0).applyQuaternion(eQuat),
+        new THREE.Vector3(0, 1, 0).applyQuaternion(eQuat),
+        new THREE.Vector3(0, 0, -1).applyQuaternion(eQuat)
+      );
+
+      // 射线留弹痕
+      camera.updateMatrixWorld(true);
+      const camPos = new THREE.Vector3();
+      const camDir = new THREE.Vector3();
+      camera.getWorldPosition(camPos);
+      camera.getWorldDirection(camDir);
+      const spread = state.chSpread * 0.0004;
+      camDir.x += (Math.random() - 0.5) * spread;
+      camDir.y += (Math.random() - 0.5) * spread;
+      camDir.normalize();
+
+      raycaster.set(camPos, camDir);
+      raycaster.far = 90;
+      const hits = raycaster.intersectObjects(rayTargets, false);
+      if (hits.length > 0) {
+        const n = hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld).normalize();
+        spawnDecal(hits[0].point, n, 1, 1);
+      }
+    }
+
+    function swingKnife() {
+      if (state.knifeSwinging) return;
+      state.isInspecting = false;
+      state.knifeSwinging = true;
+      state.knifeSwingTime = 0;
+      state.knifeHitDone = false;
+      state.chSpread = Math.min(18, state.chSpread + 8);
+    }
+
+    // 7. 移动端虚拟摇杆 + 右屏滑动转向 + 按钮事件（兼顾电脑键鼠）
+    const joyZone = document.getElementById('joy-zone');
+    const lookZone = document.getElementById('look-zone');
+    const joyBase = document.getElementById('joy-base');
+    const joyStick = document.getElementById('joy-stick');
+    const joyVec = { x: 0, y: 0 };
+    let joyTouchId = null, joyOrigin = { x: 0, y: 0 };
+    let lookTouchId = null, lastLook = { x: 0, y: 0 };
+
+    joyZone.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (joyTouchId !== null) return;
+      const t = e.changedTouches[0];
+      joyTouchId = t.identifier;
+      joyOrigin = { x: t.clientX, y: t.clientY };
+      joyBase.style.left = `${t.clientX}px`;
+      joyBase.style.top = `${t.clientY}px`;
+      joyBase.style.display = 'block';
+      joyStick.style.transform = 'translate(-50%, -50%)';
+    }, { passive: false });
+
+    joyZone.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyTouchId) {
+          const maxR = 44;
+          const dx = t.clientX - joyOrigin.x;
+          const dy = t.clientY - joyOrigin.y;
+          const dist = Math.hypot(dx, dy);
+          const clampDist = Math.min(dist, maxR);
+          const angle = Math.atan2(dy, dx);
+          const nx = dist > 0 ? Math.cos(angle) * clampDist : 0;
+          const ny = dist > 0 ? Math.sin(angle) * clampDist : 0;
+          joyStick.style.transform = `translate(calc(-50% + ${nx}px), calc(-50% + ${ny}px))`;
+          joyVec.x = nx / maxR;
+          joyVec.y = ny / maxR;
+        }
+      }
+    }, { passive: false });
+
+    const endJoy = (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === joyTouchId) {
+          joyTouchId = null;
+          joyVec.x = 0; joyVec.y = 0;
+          joyBase.style.display = 'none';
+        }
+      }
+    };
+    joyZone.addEventListener('touchend', endJoy);
+    joyZone.addEventListener('touchcancel', endJoy);
+
+    lookZone.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (lookTouchId !== null) return;
+      const t = e.changedTouches[0];
+      lookTouchId = t.identifier;
+      lastLook = { x: t.clientX, y: t.clientY };
+    }, { passive: false });
+
+    lookZone.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (t.identifier === lookTouchId) {
+          const dx = t.clientX - lastLook.x;
+          const dy = t.clientY - lastLook.y;
+          lastLook = { x: t.clientX, y: t.clientY };
+          state.baseYaw -= dx * 0.0042;
+          state.basePitch = THREE.MathUtils.clamp(state.basePitch - dy * 0.0038, -Math.PI * 0.46, Math.PI * 0.46);
+        }
+      }
+    }, { passive: false });
+
+    const endLook = (e) => {
+      for (const t of e.changedTouches) {
+        if (t.identifier === lookTouchId) lookTouchId = null;
+      }
+    };
+    lookZone.addEventListener('touchend', endLook);
+    lookZone.addEventListener('touchcancel', endLook);
+
+    // 按钮绑定（同时支持触控与鼠标点击测试）
+    const btnFire = document.getElementById('btn-fire');
+    const pressFire = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      btnFire.classList.add('active');
+      if (state.activeSlot === 'rifle') {
+        state.isFiring = true;
+        if (state.fireCooldown <= 0) fireShot();
+      } else {
+        swingKnife();
+      }
+    };
+    const releaseFire = (e) => {
+      e.preventDefault();
+      btnFire.classList.remove('active');
+      state.isFiring = false;
+    };
+    btnFire.addEventListener('touchstart', pressFire, { passive: false });
+    btnFire.addEventListener('touchend', releaseFire);
+    btnFire.addEventListener('touchcancel', releaseFire);
+    btnFire.addEventListener('mousedown', pressFire);
+    window.addEventListener('mouseup', releaseFire);
+
+    function bindTapBtn(id, fn) {
+      const el = document.getElementById(id);
+      el.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); fn(); }, { passive: false });
+      el.addEventListener('mousedown', (e) => { e.stopPropagation(); fn(); });
+    }
+    bindTapBtn('btn-reload', startReload);
+    bindTapBtn('btn-bolt', triggerBoltPull);
+    bindTapBtn('btn-switch', toggleWeapon);
+    bindTapBtn('btn-inspect', startInspect);
+    bindTapBtn('btn-jump', () => {
+      if (state.onGround) { state.vel.y = 6.0; state.onGround = false; }
+    });
+
+    // 键盘快捷键兼容
+    const keys = new Set();
+    window.addEventListener('keydown', (e) => {
+      keys.add(e.code);
+      if (e.code === 'KeyR') startReload();
+      if (e.code === 'KeyT') triggerBoltPull();
+      if (e.code === 'KeyQ' || e.code === 'Digit3') toggleWeapon();
+      if (e.code === 'KeyH') startInspect();
+      if (e.code === 'Space' && state.onGround) { state.vel.y = 6.0; state.onGround = false; }
+    });
+    window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+    // 8. 动画解算器（拉栓、分体弹匣换弹、枪栓联动、准星平滑恢复）
+    const smooth01 = (t) => { const x = THREE.MathUtils.clamp(t, 0, 1); return x * x * (3 - 2 * x); };
+
+    function updateAnimations(dt) {
+      // 后坐力与准星平滑恢复到开火前位置
+      const recRate = state.isFiring ? 3.2 : 8.0;
+      const d1 = 1 - Math.exp(-recRate * dt);
+      state.recoilPitch = THREE.MathUtils.lerp(state.recoilPitch, 0, d1);
+      state.recoilYaw = THREE.MathUtils.lerp(state.recoilYaw, 0, d1);
+
+      const d2 = 1 - Math.exp(-10.5 * dt);
+      state.chSpread = THREE.MathUtils.lerp(state.chSpread, 0, d2);
+      state.chKickY = THREE.MathUtils.lerp(state.chKickY, 0, d2);
+
+      const gap = 6 + state.chSpread;
+      chTop.style.bottom = `${gap}px`;
+      chBottom.style.top = `${gap}px`;
+      chLeft.style.right = `${gap}px`;
+      chRight.style.left = `${gap}px`;
+      crosshairEl.style.transform = `translate(0px, ${-state.chKickY.toFixed(2)}px)`;
+
+      playerRoot.rotation.y = state.baseYaw + state.recoilYaw;
+      pitchRoot.rotation.x = THREE.MathUtils.clamp(state.basePitch + state.recoilPitch, -Math.PI * 0.47, Math.PI * 0.47);
+
+      // 火光与枪栓复进
+      if (state.flashTimer > 0) {
+        state.flashTimer -= dt;
+        muzzleFlash.visible = true;
+        muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
+      } else {
+        muzzleFlash.visible = false;
+      }
+
+      state.gunKickZ = THREE.MathUtils.lerp(state.gunKickZ, 0, 1 - Math.exp(-18 * dt));
+      state.gunKickPitch = THREE.MathUtils.lerp(state.gunKickPitch, 0, 1 - Math.exp(-16 * dt));
+      state.boltOffsetZ = THREE.MathUtils.lerp(state.boltOffsetZ, 0, 1 - Math.exp(-26 * dt));
+      rightArm.setPose('grip', state.gunKickZ * 16);
+
+      if (boltNode && !state.isChambering && !state.isReloading) {
+        boltNode.position.z = boltBasePos.z + state.boltOffsetZ;
+      }
+
+      // 步态呼吸摇摆
+      const spd = Math.hypot(state.vel.x, state.vel.z);
+      state.walkPhase += dt * (spd > 0.2 ? 8.5 : 1.6);
+      const amp = spd > 0.2 ? 0.008 : 0.0018;
+      const bx = Math.cos(state.walkPhase * 0.5) * amp;
+      const by = Math.abs(Math.sin(state.walkPhase)) * amp;
+
+      const tPos = RIFLE_POS.clone().add(new THREE.Vector3(bx, -by, state.gunKickZ));
+      const tRot = new THREE.Euler(RIFLE_ROT.x + state.gunKickPitch, RIFLE_ROT.y, RIFLE_ROT.z - bx * 1.4);
+
+      if (state.activeSlot === 'rifle') {
+        if (state.isChambering) {
+          // 切枪 / 手动拉栓上膛动作：枪身微向左斜，左手外绕拉动枪栓后释放回弹
+          state.chamberTime += dt;
+          const p = Math.min(1, state.chamberTime / state.chamberDuration);
+          const env = Math.sin(p * Math.PI);
+          tPos.x -= 0.03 * env;
+          tPos.y += 0.02 * env;
+          tRot.z -= 0.36 * env;
+          tRot.x += 0.1 * env;
+
+          const pull = p < 0.55 ? smooth01(p / 0.55) : (1 - smooth01((p - 0.55) / 0.45));
+          leftArm.root.position.set(
+            THREE.MathUtils.lerp(LEFT_FOREND_POS.x, 0.052, pull),
+            THREE.MathUtils.lerp(LEFT_FOREND_POS.y, 0.028, pull),
+            THREE.MathUtils.lerp(LEFT_FOREND_POS.z, -0.02 + pull * 0.068, pull)
+          );
+          leftArm.setPose(pull > 0.2 ? 'grab' : 'forend');
+          if (boltNode) boltNode.position.z = boltBasePos.z + pull * 0.075;
+
+          if (p >= 1) {
+            state.isChambering = false;
+            resetMagAndLeftArm();
+            if (boltNode) boltNode.position.copy(boltBasePos);
+          }
+        } else if (state.isReloading) {
+          // 5阶段分体换弹（拔弹匣 -> 装新弹匣 -> 拉栓上膛）
+          state.reloadTime += dt;
+          const p = Math.min(1, state.reloadTime / state.reloadDuration);
+          const env = Math.sin(Math.min(1, p * 1.1) * Math.PI);
+          tPos.x -= 0.035 * env;
+          tPos.y += 0.025 * env;
+          tRot.z -= 0.44 * env;
+
+          if (p < 0.25) {
+            const t = smooth01(p / 0.25);
+            leftArm.root.position.set(
+              THREE.MathUtils.lerp(LEFT_FOREND_POS.x, -0.075, t),
+              THREE.MathUtils.lerp(LEFT_FOREND_POS.y, -0.12, t),
+              THREE.MathUtils.lerp(LEFT_FOREND_POS.z, -0.085, t)
+            );
+            leftArm.setPose('grab');
+          } else if (p < 0.50) {
+            const t = smooth01((p - 0.25) / 0.25);
+            leftArm.root.position.set(-0.075 - t * 0.04, -0.12 - t * 0.22, -0.085 + t * 0.05);
+            if (magazineNode) {
+              magazineNode.position.set(magBasePos.x, magBasePos.y - t * 0.24, magBasePos.z + t * 0.03);
+              magazineNode.rotation.x = magBaseRot.x - t * 0.22;
+              magazineNode.visible = t < 0.92;
+            }
+          } else if (p < 0.75) {
+            const t = smooth01((p - 0.50) / 0.25);
+            const drop = (1 - t) * 0.24;
+            leftArm.root.position.set(-0.075 - (1 - t) * 0.03, -0.12 - drop, -0.085 + (1 - t) * 0.04);
+            if (magazineNode) {
+              magazineNode.visible = true;
+              magazineNode.position.set(magBasePos.x, magBasePos.y - drop, magBasePos.z);
+              magazineNode.rotation.x = magBaseRot.x - (1 - t) * 0.16;
+            }
+          } else {
+            // 换弹收尾拉栓
+            const t = Math.sin(((p - 0.75) / 0.25) * Math.PI);
+            if (magazineNode) {
+              magazineNode.position.copy(magBasePos);
+              magazineNode.rotation.copy(magBaseRot);
+            }
+            leftArm.root.position.set(
+              THREE.MathUtils.lerp(LEFT_FOREND_POS.x, 0.052, t),
+              THREE.MathUtils.lerp(LEFT_FOREND_POS.y, 0.028, t),
+              THREE.MathUtils.lerp(LEFT_FOREND_POS.z, -0.02 + t * 0.068, t)
+            );
+            if (boltNode) boltNode.position.z = boltBasePos.z + t * 0.075;
+          }
+
+          if (p >= 1) {
+            const load = Math.min(state.magCapacity - state.ammoInMag, state.reserveAmmo);
+            state.ammoInMag += load;
+            state.reserveAmmo -= load;
+            state.isReloading = false;
+            resetMagAndLeftArm();
+            if (boltNode) boltNode.position.copy(boltBasePos);
+            updateAmmoHUD();
+          }
+        } else if (state.isInspecting) {
+          state.inspectTime += dt;
+          const p = Math.min(1, state.inspectTime / state.inspectDuration);
+          const env = Math.sin(p * Math.PI);
+          tPos.x -= 0.09 * env;
+          tPos.y += 0.04 * env;
+          tRot.y += 0.6 * env;
+          tRot.z += -0.45 * env + 0.5 * Math.sin(p * Math.PI * 2) * env;
+          if (p >= 1) state.isInspecting = false;
+        }
+      } else {
+        // 小刀持刀、挥砍与转刀检视
+        tPos.set(0.18, -0.20, -0.34);
+        tRot.set(0.05, -0.05, 0);
+        knifePivot.rotation.set(0, 0, 0);
+
+        if (state.knifeSwinging) {
+          state.knifeSwingTime += dt;
+          const p = Math.min(1, state.knifeSwingTime / 0.34);
+          const s = Math.sin(p * Math.PI);
+          tPos.x -= 0.24 * s;
+          tPos.z -= 0.16 * s;
+          tRot.y += 1.05 * s;
+          tRot.z += 0.72 * s;
+          if (p >= 0.42 && !state.knifeHitDone) {
+            state.knifeHitDone = true;
+            camera.updateMatrixWorld(true);
+            const cp = new THREE.Vector3(), cd = new THREE.Vector3();
+            camera.getWorldPosition(cp); camera.getWorldDirection(cd);
+            raycaster.set(cp, cd); raycaster.far = 2.3;
+            const hits = raycaster.intersectObjects(rayTargets, false);
+            if (hits.length > 0) spawnDecal(hits[0].point, new THREE.Vector3(0, 1, 0), 2.4, 0.35);
+          }
+          if (p >= 1) state.knifeSwinging = false;
+        } else if (state.isInspecting) {
+          state.inspectTime += dt;
+          const p = Math.min(1, state.inspectTime / 2.0);
+          const env = Math.sin(p * Math.PI);
+          tPos.x -= 0.08 * env; tPos.y += 0.05 * env;
+          tRot.y += 0.5 * env; tRot.z -= 0.4 * env;
+          knifePivot.rotation.x = p * Math.PI * 2;
+          if (p >= 1) state.isInspecting = false;
+        }
+      }
+
+      weaponPivot.position.copy(tPos);
+      weaponPivot.rotation.copy(tRot);
+    }
+
+    // 9. 移动与物理主循环
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      if (state.fireCooldown > 0) state.fireCooldown -= dt;
+      if (state.isFiring && state.activeSlot === 'rifle' && state.fireCooldown <= 0) {
+        fireShot();
+      }
+
+      // 合并虚拟摇杆与键盘移动
+      let moveX = joyVec.x;
+      let moveZ = joyVec.y;
+      if (keys.has('KeyA')) moveX -= 1;
+      if (keys.has('KeyD')) moveX += 1;
+      if (keys.has('KeyW')) moveZ -= 1;
+      if (keys.has('KeyS')) moveZ += 1;
+      const len = Math.hypot(moveX, moveZ);
+      if (len > 1) { moveX /= len; moveZ /= len; }
+
+      const fwd = new THREE.Vector3(-Math.sin(state.baseYaw), 0, -Math.cos(state.baseYaw));
+      const right = new THREE.Vector3(Math.cos(state.baseYaw), 0, -Math.sin(state.baseYaw));
+      const wish = new THREE.Vector3().addScaledVector(right, moveX).addScaledVector(fwd, -moveZ);
+
+      const spd = state.activeSlot === 'knife' ? 6.2 : 5.0;
+      state.vel.x = THREE.MathUtils.lerp(state.vel.x, wish.x * spd, 1 - Math.exp(-12 * dt));
+      state.vel.z = THREE.MathUtils.lerp(state.vel.z, wish.z * spd, 1 - Math.exp(-12 * dt));
+      state.vel.y -= 16.0 * dt;
+      playerRoot.position.addScaledVector(state.vel, dt);
+      if (playerRoot.position.y <= 1.7) {
+        playerRoot.position.y = 1.7;
+        state.vel.y = 0;
+        state.onGround = true;
+      }
+
+      // 蛋壳物理更新
+      for (let i = shells.length - 1; i >= 0; i--) {
+        const s = shells[i];
+        s.vel.y -= 13.5 * dt;
+        s.mesh.position.addScaledVector(s.vel, dt);
+        s.mesh.rotation.x += s.angVel.x * dt;
+        s.mesh.rotation.y += s.angVel.y * dt;
+        s.mesh.rotation.z += s.angVel.z * dt;
+        if (s.mesh.position.y <= 0.012) {
+          s.mesh.position.y = 0.012;
+          if (!s.bounced) {
+            s.bounced = true;
+            s.vel.y = Math.abs(s.vel.y) * 0.35;
+            s.vel.multiplyScalar(0.55);
+          } else {
+            s.vel.multiplyScalar(0.8);
+            s.angVel.multiplyScalar(0.75);
+          }
+        }
+      }
+
+      updateAnimations(dt);
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
